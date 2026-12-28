@@ -84,7 +84,7 @@ const planetCameraDistance = (bodyId: PlanetId) => planetRadiusScene(bodyId) * 5
 
 /** How long (ms) the camera must be left alone before the cinematic auto-orbit resumes. */
 const CINEMATIC_IDLE_MS = 3000;
-const FLIGHT_AIM_SECONDS = 0;
+const FLIGHT_AIM_SECONDS = 1.6;
 const FLIGHT_MIN_TRANSIT_SECONDS = 4.0;
 const FLIGHT_MAX_SPEED_AU_PER_SECOND = 8;
 const FLIGHT_ACCELERATION_AU_PER_SECOND_SQUARED = 2;
