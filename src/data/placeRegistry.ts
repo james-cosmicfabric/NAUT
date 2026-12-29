@@ -40,6 +40,8 @@ export const PLACE_REGISTRY: PlaceCapsule[] = [
       culturalReviewNote:
         'Represents a localized valley house type rather than a generic "Alpine chalet" stereotype; note Walser and Oberland traditions differ by valley.',
       dataRightsNote: 'Weather data: Open-Meteo / DWD ICON-D2 (CC BY 4.0). Stylized curated 3D portrait.',
+      assetStatus: 'Representative regional 3D reconstruction (not a laser scan)',
+      knownDeviations: 'Hero chalet massing is stylized for atmospheric readability; surrounding OSM village footprints supply layout only, not architectural style.',
     },
     weatherConnector: {
       providerName: 'Open-Meteo',
@@ -96,7 +98,7 @@ export const PLACE_REGISTRY: PlaceCapsule[] = [
       lon: -105.5731,
       elevationM: 2120,
       timezone: 'America/Denver',
-      placeType: 'High-Plateau Compound & Arroyo Edge',
+      placeType: 'Northern New Mexico Adobe-Style Compound',
     },
     landform: {
       type: 'Alluvial basin & flat-topped volcanic mesa',
@@ -106,29 +108,31 @@ export const PLACE_REGISTRY: PlaceCapsule[] = [
       baselineSoundLabel: 'Quiet plateau air',
     },
     builtCharacter: {
-      traditionName: 'Northern Rio Grande earthen adobe compound',
+      traditionName: 'Northern New Mexico adobe-style residential compound',
       roofMaterial: 'earth',
       roofMaterialLabel: 'Compacted mud-plaster earth',
       summaryNote:
-        'Thick, softly battered sun-dried adobe walls buffer intense 2,120m solar radiation and sub-freezing desert nights. Peeled pine vigas protrude beneath stepped parapets while a shaded timber portale frames the sweeping mesa horizon.',
+        'Thick, softly battered adobe-style walls buffer intense 2,120m solar radiation and sub-freezing desert nights. Peeled pine vigas protrude beneath stepped parapets while a shaded timber portale frames the sweeping high-desert horizon.',
       weatherInterfaceNote:
-        'Deep earthen mass slows heat transfer; carved timber canales throw rare cloudburst runoff well away from adobe wall bases.',
+        'Deep earthen mass slows heat transfer; carved timber canales throw rare cloudburst runoff well away from wall bases onto flat splash stones.',
       materialPalette: 'Straw-tempered mud plaster, peeled ponderosa vigas, weathered turquoise lintels',
       groundRelationship: 'Low-slung compound rising directly from compacted caliche plateau earth',
     },
     evidence: {
       archiveSummary:
-        'Informed by Northern Rio Grande adobe massing, stepped parapet geometry, and traditional portale shade construction.',
+        'Coordinates (36.4072° N, 105.5731° W) place the viewpoint in historic urban Taos near the Harwood Foundation / Kit Carson Rd (~2,120–2,124 m elevation).',
       culturalReviewNote:
-        'Curated as a regional high-desert earthen tradition, intentionally distinct from generic "southwest desert" clichés.',
-      dataRightsNote: 'Weather data: Open-Meteo / NOAA HRRR (CC BY 4.0). Stylized curated 3D portrait.',
+        'Representative Northern New Mexico adobe-style residential compound — NOT a reconstruction of Taos Pueblo. Distinct from multi-storey historic Pueblo complexes.',
+      dataRightsNote: 'Weather data: Open-Meteo / NOAA RRFS & HRRR (CC BY 4.0). Stylized curated 3D portrait.',
+      assetStatus: 'Representative regional 3D reconstruction (not a laser scan)',
+      knownDeviations: 'Urban street density is simplified around the foreground compound; neighboring OSM footprints supply layout and massing only, not historical facade details.',
     },
     weatherConnector: {
       providerName: 'Open-Meteo',
-      modelName: 'NOAA HRRR',
-      modelShortTag: 'HRRR',
+      modelName: 'NOAA RRFS / HRRR (CONUS)',
+      modelShortTag: 'NOAA RRFS',
       gridResolutionKm: 3.0,
-      updateCadence: 'Hourly convection-allowing cycle',
+      updateCadence: 'Hourly CONUS · 15-min steps',
       radarCoverageNote: 'Covered by Albuquerque NEXRAD; terrain shielding increases near peaks.',
       terrainLimitationNote:
         'Dry sub-cloud plateau air at 2,120m frequently produces virga—precipitation evaporating before reaching earth roofs or courtyards.',
@@ -204,6 +208,8 @@ export const PLACE_REGISTRY: PlaceCapsule[] = [
       culturalReviewNote:
         'Specific to the heavy-snow Hida basin tradition; distinct from southern or coastal Japanese minka typologies.',
       dataRightsNote: 'Weather data: Open-Meteo / JMA MSM (CC BY 4.0). Stylized curated 3D portrait.',
+      assetStatus: 'Representative regional 3D reconstruction (not a laser scan)',
+      knownDeviations: 'Simplified roof-joinery and terrace framing; surrounding OSM footprints represent village layout only, not exact individual farmhouses.',
     },
     weatherConnector: {
       providerName: 'Open-Meteo',
@@ -286,6 +292,8 @@ export const PLACE_REGISTRY: PlaceCapsule[] = [
       culturalReviewNote:
         'Represents quiet southern Tasmanian coastal vernacular rather than generalized tropical or mainland outback imagery.',
       dataRightsNote: 'Weather data: Open-Meteo / BoM Regional ACCESS (CC BY 4.0). Stylized curated 3D portrait.',
+      assetStatus: 'Representative regional 3D reconstruction (not a laser scan)',
+      knownDeviations: 'Coastal bluff shack is an illustrative vernacular portrait; wave state is wind-driven rather than coupled to live ocean buoy spectra.',
     },
     weatherConnector: {
       providerName: 'Open-Meteo',
@@ -327,6 +335,90 @@ export const PLACE_REGISTRY: PlaceCapsule[] = [
         position: [16.5, 3.2, 16.5],
         lookAt: [-10.0, 1.2, -24.0],
         fov: 50,
+      },
+    ],
+  },
+  {
+    id: 'cazin',
+    indexLabel: '05',
+    identity: {
+      name: 'Cazin · Bosanska Krajina',
+      shortName: 'Cazin',
+      country: 'Bosnia & Herzegovina',
+      region: 'Una-Sana Canton',
+      macroRegion: 'Balkans · Karst Hills',
+      lat: 44.9669,
+      lon: 15.9431,
+      elevationM: 376,
+      timezone: 'Europe/Sarajevo',
+      placeType: 'Hillside Courtyard & Chardaklia Threshold',
+    },
+    landform: {
+      type: 'Rolling karst hillside & orchard slope',
+      exposure: 'Sheltered mid-slope courtyard facing shifting Adriatic-Pannonian fronts',
+      aspect: 'South-west approach catching warm afternoon rain and valley mist',
+      waterFeature: 'Rainwater stone cisterna & hillside orchard runoff',
+      baselineSoundLabel: 'Hillside orchard breeze',
+    },
+    builtCharacter: {
+      traditionName: 'Bosanska Krajina Chardaklia house',
+      roofMaterial: 'timber',
+      roofMaterialLabel: 'Steep split-oak shingle',
+      summaryNote:
+        'A dressed-limestone lower magaza lifts a cantilevered dark-oak upper chardak clear of damp hillside soil. Angled timber corbel brackets (konzole) frame a deep rain-sheltered overhang beside a carved divanhana lattice porch beneath a towering steep hipped roof.',
+      weatherInterfaceNote:
+        'The steep four-sided split-oak roof sheds heavy Bosnian rain and winter snow well past the projecting upper storey, keeping the limestone cellar dry.',
+      materialPalette: 'Dressed limestone masonry, aged dark oak planks, hand-split oak shingles',
+      groundRelationship: 'Anchored stone magaza seated into terraced karst hillside courtyard',
+    },
+    evidence: {
+      archiveSummary:
+        'Informed by regional architectural studies of two Cazin chardaklia houses in Bosanska Krajina (Hadrovic & Kudumovic, 2021).',
+      culturalReviewNote:
+        'Represents a localized Bosanska Krajina vernacular house type rather than a universal template for all Bosnia and Herzegovina.',
+      dataRightsNote: 'Weather data: Open-Meteo / DWD ICON-D2 (CC BY 4.0). Stylized curated 3D portrait.',
+      assetStatus: 'Representative regional 3D reconstruction (not a laser scan)',
+      knownDeviations: 'Proportions synthesized from published chardaklia studies; not a surveyed twin of a specific residential address.',
+    },
+    weatherConnector: {
+      providerName: 'Open-Meteo',
+      modelName: 'DWD ICON-D2',
+      modelShortTag: 'ICON-D2',
+      gridResolutionKm: 2.1,
+      updateCadence: 'Hourly RUC / 15-min steps',
+      radarCoverageNote: 'Covered by regional Dinaric-Adriatic radar overlap.',
+      terrainLimitationNote:
+        'Rolling Una-Sana karst hills channel sudden convective rainbands and nocturnal drainage mist across localized slopes.',
+      defaultFallbackTempC: 9.5,
+      defaultFallbackCloudPct: 72,
+      defaultFallbackHumidityPct: 84,
+      defaultFallbackWindKmh: 9.0,
+    },
+    terrainConfig: {
+      anchorLat: 44.9669,
+      anchorLon: 15.9431,
+      demZoom: 13,
+      orthoProvider: 'esri',
+      apronFlatRadiusM: 28,
+      apronBlendRadiusM: 92,
+      nearGroundPreset: 'alpine_meadow',
+    },
+    viewpoints: [
+      {
+        id: 'cazin-divanhana',
+        label: 'Divanhana Courtyard',
+        subtitle: 'Across the stone courtyard toward the cantilevered chardak overhang',
+        position: [3.6, 1.72, 11.4],
+        lookAt: [-7.5, 4.2, 4.5],
+        fov: 54,
+      },
+      {
+        id: 'cazin-orchard',
+        label: 'Orchard Hillside Rise',
+        subtitle: 'Wider ridge view of the steep hipped shingle roof and karst hills',
+        position: [20.5, 2.8, 22.0],
+        lookAt: [-7.5, 3.6, 4.5],
+        fov: 48,
       },
     ],
   },

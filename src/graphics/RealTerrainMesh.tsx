@@ -63,6 +63,11 @@ export function RealTerrainMesh({ placeId, cfg, weather, onTerrainReady }: RealT
       orthoSource:
         cfg.orthoProvider === 'swisstopo' ? 'swisstopo SWISSIMAGE' : 'Esri World Imagery',
       shortBadge: defaultShort,
+      imageryDateNote:
+        cfg.orthoProvider === 'swisstopo'
+          ? 'swisstopo SWISSIMAGE (national orthophoto mosaic)'
+          : 'Esri World Imagery (tile capture dates vary regionally)',
+      demResolutionNote: `AWS Mapzen Terrarium DEM (Z${cfg.demZoom} elevation grid)`,
       originElevationM: 0,
       spanMeters: 0,
       tileZoom: cfg.demZoom,
@@ -79,6 +84,10 @@ export function RealTerrainMesh({ placeId, cfg, weather, onTerrainReady }: RealT
           demSource: decoded.demSource,
           orthoSource: decoded.orthoSource,
           shortBadge: isSwiss ? `SWISSIMAGE Z${imgZ} · DEM` : `Esri Ortho Z${imgZ} · DEM`,
+          imageryDateNote: isSwiss
+            ? 'swisstopo SWISSIMAGE (national orthophoto mosaic)'
+            : 'Esri World Imagery (tile capture dates vary regionally)',
+          demResolutionNote: `AWS Mapzen Terrarium DEM (Z${decoded.demZoom} elevation grid)`,
           originElevationM: decoded.originElevationM,
           spanMeters: decoded.spanMeters,
           tileZoom: decoded.demZoom,
@@ -89,6 +98,8 @@ export function RealTerrainMesh({ placeId, cfg, weather, onTerrainReady }: RealT
           demSource: 'Procedural Ground Fallback',
           orthoSource: 'Offline PBR Ground',
           shortBadge: 'Offline PBR Ground',
+          imageryDateNote: 'Offline procedural ground texture',
+          demResolutionNote: 'Flat fallback apron (DEM unavailable)',
           originElevationM: 0,
           spanMeters: 600,
           tileZoom: cfg.demZoom,
@@ -197,6 +208,10 @@ export function RealTerrainMesh({ placeId, cfg, weather, onTerrainReady }: RealT
           float dXZ = length(vOrtWorldPos.xz);
           float nearMix = 1.0 - smoothstep(uBlendInner, uBlendOuter, dXZ);
 
+          // Smooth inner courtyard mask prevents dark Esri satellite roof/tree shadows
+          // from bleeding through onto the foreground flat apron like dark holes
+          float courtyardMask = 1.0 - smoothstep(uBlendInner * 0.55, uBlendOuter * 0.9, dXZ);
+
           // Dual-scale rotated stochastic sampling eliminates visible grid tiling
           vec2 uvA = vOrtWorldPos.xz * uNearTile;
           mat2 rot25 = mat2(0.9063, -0.4226, 0.4226, 0.9063);
@@ -207,8 +222,11 @@ export function RealTerrainMesh({ placeId, cfg, weather, onTerrainReady }: RealT
           vec3 nearDetailB = texture2D(uNearMap, uvB).rgb;
           vec3 nearDetail = mix(nearDetailA, nearDetailB, stochMask * 0.58);
 
-          // Subtle macro color variation across apron so turf/caliche feels alive
-          float patchVar = 0.88 + ortNoise(vOrtWorldPos.xz * 0.085) * 0.24;
+          // Three-octave macro soil/mineral drift so apron turf/caliche feels organic
+          float patchVar =
+            0.88 +
+            ortNoise(vOrtWorldPos.xz * 0.085) * 0.16 +
+            (ortNoise(vOrtWorldPos.xz * 0.022) - 0.5) * 0.18;
           nearDetail *= patchVar;
 
           vec3 macroOrtho = diffuseColor.rgb;
@@ -221,7 +239,8 @@ export function RealTerrainMesh({ placeId, cfg, weather, onTerrainReady }: RealT
             macroOrtho *= softShoulder / max(0.001, luma);
           }
 
-          vec3 baseCol = mix(macroOrtho, mix(macroOrtho, nearDetail, 0.78), nearMix);
+          float detailWeight = mix(0.78, 0.97, courtyardMask);
+          vec3 baseCol = mix(macroOrtho, mix(macroOrtho, nearDetail, detailWeight), nearMix);
 
           // Triplanar rock strata on steep cliffs (prevents vertical aerial photo stretching)
           float slopeRock = smoothstep(0.78, 0.42, vOrtWorldNormal.y);

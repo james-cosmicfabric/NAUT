@@ -270,17 +270,25 @@ function synthesizeSet(preset: PBRPreset): PBRTextureSet {
           break;
         }
         case 'adobe_plaster': {
-          normalStrength = 2.4;
+          normalStrength = 3.4;
           const macro = fbmTileable(u, v, 4, 4, 911);
+          const courses = Math.sin((v * 5 + (macro - 0.5) * 0.4) * Math.PI * 2) * 0.5 + 0.5;
           const trowel = fbmTileable(u * 2, v, 8, 3, 977);
+          const wash = fbmTileable(u, v, 3, 2, 991);
           const fine = fbmTileable(u, v, 24, 2, 1019);
-          const straw = hash2(Math.floor(u * 140), Math.floor(v * 140), 1031) > 0.987 ? 1 : 0;
-          const shade = 0.84 + (macro - 0.5) * 0.22 + (trowel - 0.5) * 0.1 + (fine - 0.5) * 0.08;
-          R = straw ? 204 : 196 * shade;
-          G = straw ? 176 : 148 * shade;
-          B = straw ? 124 : 108 * shade;
-          hVal = 0.35 + macro * 0.32 + trowel * 0.2 + fine * 0.1;
-          rough = 0.91 + (1 - fine) * 0.07;
+          const straw = hash2(Math.floor(u * 140), Math.floor(v * 140), 1031) > 0.985 ? 1 : 0;
+          const shade =
+            0.8 +
+            (macro - 0.5) * 0.24 +
+            (wash - 0.5) * 0.14 +
+            (courses - 0.5) * 0.06 +
+            (trowel - 0.5) * 0.1 +
+            (fine - 0.5) * 0.08;
+          R = straw ? 204 : 194 * shade;
+          G = straw ? 176 : 146 * shade;
+          B = straw ? 124 : 107 * shade;
+          hVal = 0.28 + macro * 0.34 + courses * 0.12 + trowel * 0.18 + fine * 0.08;
+          rough = 0.9 + (1 - fine) * 0.08;
           break;
         }
         case 'reed_thatch': {
@@ -363,16 +371,24 @@ function synthesizeSet(preset: PBRPreset): PBRTextureSet {
           break;
         }
         case 'ground_desert_caliche': {
-          normalStrength = 2.8;
+          normalStrength = 3.2;
           const n1 = fbmTileable(u, v, 5, 4, 1709);
+          const drift = fbmTileable(u, v, 2, 3, 1721);
           const grit = fbmTileable(u, v, 28, 3, 1733);
+          const pebble = hash2(Math.floor(u * 96), Math.floor(v * 96), 1747) > 0.92 ? 1 : 0;
           const speck = hash2(Math.floor(u * 180), Math.floor(v * 180), 1759);
-          const lum = 0.8 + (n1 - 0.5) * 0.24 + (grit - 0.5) * 0.18 + (speck - 0.5) * 0.12;
+          const lum =
+            0.78 +
+            (n1 - 0.5) * 0.24 +
+            (drift - 0.5) * 0.14 +
+            (grit - 0.5) * 0.18 +
+            (speck - 0.5) * 0.12 -
+            pebble * 0.08;
           R = 188 * lum;
           G = 149 * lum;
           B = 109 * lum;
-          hVal = n1 * 0.4 + grit * 0.45 + speck * 0.15;
-          rough = 0.95;
+          hVal = n1 * 0.36 + grit * 0.42 + speck * 0.12 + pebble * 0.18;
+          rough = 0.94;
           break;
         }
         case 'ground_basin_loam': {

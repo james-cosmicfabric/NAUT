@@ -142,7 +142,7 @@ function createEucalyptusCanopyTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-export type TuftSpecies = 'alpine_grass' | 'sagebrush' | 'miscanthus_reed' | 'coastal_tussock';
+export type TuftSpecies = 'alpine_grass' | 'sagebrush' | 'rabbitbrush' | 'miscanthus_reed' | 'coastal_tussock';
 
 function createTuftTexture(species: TuftSpecies, frosted: boolean): THREE.CanvasTexture {
   const key = `tuft_${species}_${frosted ? 'snow' : 'dry'}`;
@@ -157,13 +157,14 @@ function createTuftTexture(species: TuftSpecies, frosted: boolean): THREE.Canvas
   const rand = seededRand(species.length * 97 + 13);
   ctx.clearRect(0, 0, size, size);
 
-  if (species === 'sagebrush') {
-    // Branched woody shrub twigs with silvery-sage leaf clusters
+  if (species === 'sagebrush' || species === 'rabbitbrush') {
+    const isRabbit = species === 'rabbitbrush';
+    // Branched woody shrub twigs with silvery-sage or olive-golden rabbitbrush foliage
     for (let b = 0; b < 14; b++) {
       const bx = 128 + (rand() - 0.5) * 42;
       const tx = 128 + (rand() - 0.5) * 195;
       const ty = 48 + rand() * 125;
-      ctx.strokeStyle = 'rgba(104, 96, 84, 0.9)';
+      ctx.strokeStyle = isRabbit ? 'rgba(98, 90, 72, 0.9)' : 'rgba(104, 96, 84, 0.9)';
       ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.moveTo(bx, 254);
@@ -177,7 +178,11 @@ function createTuftTexture(species: TuftSpecies, frosted: boolean): THREE.Canvas
         const v = rand();
         ctx.fillStyle = frosted
           ? `rgba(210, 218, 222, 0.9)`
-          : `rgb(${Math.round(112 + v * 42)}, ${Math.round(126 + v * 38)}, ${Math.round(104 + v * 34)})`;
+          : isRabbit && t > 0.72
+            ? `rgb(${Math.round(168 + v * 36)}, ${Math.round(146 + v * 30)}, ${Math.round(64 + v * 22)})`
+            : isRabbit
+              ? `rgb(${Math.round(112 + v * 34)}, ${Math.round(118 + v * 32)}, ${Math.round(74 + v * 24)})`
+              : `rgb(${Math.round(112 + v * 42)}, ${Math.round(126 + v * 38)}, ${Math.round(104 + v * 34)})`;
         ctx.beginPath();
         ctx.ellipse(px, py, 6 + rand() * 5, 3.5 + rand() * 2.5, rand() * Math.PI, 0, Math.PI * 2);
         ctx.fill();
@@ -397,12 +402,12 @@ export function BotanicalTuftField({
       ) {
         continue;
       }
-      const s = 0.65 + rand() * 0.85;
+      const s = 0.48 + rand() * 0.98;
       list.push({
         x,
         z,
         sx: width * s,
-        sy: height * (0.58 + rand() * 0.85),
+        sy: height * (0.46 + rand() * 0.96),
         ry: rand() * Math.PI * 2,
       });
     }

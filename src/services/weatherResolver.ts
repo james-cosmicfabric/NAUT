@@ -108,14 +108,30 @@ function writeSessionCache(placeId: PlaceId, state: ResolvedWeatherState): void 
   }
 }
 
+export function formatHonestVisibility(visibilityM: number): string {
+  if (visibilityM >= 50000) return '>50 km';
+  if (visibilityM >= 10000) return `≈${Math.round(visibilityM / 1000)} km`;
+  if (visibilityM >= 1000) return `≈${(visibilityM / 1000).toFixed(1)} km`;
+  return '<1 km';
+}
+
+function formatUtcHHMM(date: Date): string {
+  return `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')} UTC`;
+}
+
 function buildOfflineBaseline(place: PlaceCapsule): ResolvedWeatherState {
   const now = new Date();
   const c = place.weatherConnector;
+  const localHHMM = formatLocalTime(now, place.identity.timezone);
+  const datePart = now.toISOString().slice(0, 10);
   return {
     placeId: place.id,
     fetchedAtIso: now.toISOString(),
     observationTimeIso: now.toISOString(),
-    localTimeFormatted: formatLocalTime(now, place.identity.timezone),
+    localTimeFormatted: localHHMM,
+    validDateTimeLabel: `${datePart} · ${localHHMM} LOCAL`,
+    fetchedTimeLabel: formatUtcHHMM(now),
+    modelRunNote: `Offline seasonal baseline (${c.modelName})`,
     timezone: place.identity.timezone,
     timezoneAbbreviation: 'LOCAL',
     temperatureC: c.defaultFallbackTempC,
@@ -237,13 +253,20 @@ function normalizeOpenMeteo(place: PlaceCapsule, data: OpenMeteoResponse): Resol
     }
   }
 
+  const localTimeStr = obsIso.length >= 16 ? obsIso.slice(11, 16) : formatLocalTime(now, tz);
+  const validDatePart = obsIso.length >= 10 ? obsIso.slice(0, 10) : now.toISOString().slice(0, 10);
+  const tzAbbr = data.timezone_abbreviation ?? '';
+
   return {
     placeId: place.id,
     fetchedAtIso: now.toISOString(),
     observationTimeIso: obsIso,
-    localTimeFormatted: obsIso.length >= 16 ? obsIso.slice(11, 16) : formatLocalTime(now, tz),
+    localTimeFormatted: localTimeStr,
+    validDateTimeLabel: `${validDatePart} · ${localTimeStr}${tzAbbr ? ` ${tzAbbr}` : ''}`,
+    fetchedTimeLabel: formatUtcHHMM(now),
+    modelRunNote: `${place.weatherConnector.updateCadence} via Open-Meteo best_match`,
     timezone: tz,
-    timezoneAbbreviation: data.timezone_abbreviation ?? '',
+    timezoneAbbreviation: tzAbbr,
     temperatureC: tempC,
     apparentTempC,
     humidityPct: humidity,
@@ -379,6 +402,7 @@ export function applySimulationOverride(
     overridePreset: preset,
     confidenceTier: 'Preview Override' as ConfidenceTier,
     dataSourceLabel: 'Simulated Lab State (Preview Override)',
+    modelRunNote: 'Manual Weather Lab preview (not live forecast data)',
     modelTag: 'LAB OVERRIDE',
   };
 
@@ -458,6 +482,32 @@ export function applySimulationOverride(
         solarOverride: { elevationDeg: 26, azimuthDeg: az },
       };
 
+    case 'thunderstorm':
+      return {
+        ...common,
+        temperatureC: 11,
+        apparentTempC: 6.5,
+        humidityPct: 97,
+        cloudCoverPct: 100,
+        precipitationMm: 9.5,
+        rainMm: 9.5,
+        showersMm: 0,
+        snowfallCm: 0,
+        weatherCode: 95,
+        conditionLabel: 'Thunderstorm activity',
+        honestConditionHeadline: 'Preview: convective squall & lightning front',
+        windSpeedKmh: 38,
+        windGustsKmh: 62,
+        pressureMslHpa: 996,
+        visibilityM: 2200,
+        isDayFlag: true,
+        effectiveRainIntensity: 1.0,
+        effectiveSnowIntensity: 0,
+        surfaceWetness: 1.0,
+        uncertaintyNote: 'Manual Lab override active — active thunderstorm squall with branching lightning.',
+        solarOverride: { elevationDeg: 14, azimuthDeg: az },
+      };
+
     case 'snowfall':
       return {
         ...common,
@@ -481,6 +531,58 @@ export function applySimulationOverride(
         surfaceWetness: 0.25,
         uncertaintyNote: 'Manual Lab override active — demonstrating snow drift and damped acoustic floor.',
         solarOverride: { elevationDeg: 18, azimuthDeg: az },
+      };
+
+    case 'blizzard':
+      return {
+        ...common,
+        temperatureC: -9.5,
+        apparentTempC: -18.5,
+        humidityPct: 94,
+        cloudCoverPct: 100,
+        precipitationMm: 4.5,
+        rainMm: 0,
+        showersMm: 0,
+        snowfallCm: 4.2,
+        weatherCode: 75,
+        conditionLabel: 'Heavy snowfall',
+        honestConditionHeadline: 'Preview: whiteout blizzard & howling gusts',
+        windSpeedKmh: 44,
+        windGustsKmh: 68,
+        pressureMslHpa: 988,
+        visibilityM: 900,
+        isDayFlag: true,
+        effectiveRainIntensity: 0,
+        effectiveSnowIntensity: 1.0,
+        surfaceWetness: 0.35,
+        uncertaintyNote: 'Manual Lab override active — heavy wind-driven snowfall and lens frost.',
+        solarOverride: { elevationDeg: 16, azimuthDeg: az },
+      };
+
+    case 'golden_sunbreak':
+      return {
+        ...common,
+        temperatureC: place.id === 'taos' ? 19 : 14,
+        apparentTempC: 13.5,
+        humidityPct: 76,
+        cloudCoverPct: 58,
+        precipitationMm: 0.9,
+        rainMm: 0.9,
+        showersMm: 0.5,
+        snowfallCm: 0,
+        weatherCode: 80,
+        conditionLabel: 'Passing rain showers',
+        honestConditionHeadline: 'Preview: golden sunbreak & rainbow window',
+        windSpeedKmh: 14,
+        windGustsKmh: 22,
+        pressureMslHpa: 1014,
+        visibilityM: 24000,
+        isDayFlag: true,
+        effectiveRainIntensity: 0.24,
+        effectiveSnowIntensity: 0,
+        surfaceWetness: 0.85,
+        uncertaintyNote: 'Manual Lab override active — low sun shining through clearing rain.',
+        solarOverride: { elevationDeg: 13, azimuthDeg: az },
       };
 
     case 'clear_night':
@@ -517,6 +619,9 @@ export const SIMULATION_PRESETS: { id: SimulationPreset; label: string; hint: st
   { id: 'clear_day', label: 'Clear', hint: 'Crisp sunlit sky' },
   { id: 'overcast_mist', label: 'Overcast', hint: 'Low cloud & valley mist' },
   { id: 'steady_rain', label: 'Rain', hint: 'Wet sheen & roof patter' },
+  { id: 'thunderstorm', label: 'Storm', hint: 'Heavy squall & lightning' },
   { id: 'snowfall', label: 'Snow', hint: 'Drifting flakes & hushed air' },
+  { id: 'blizzard', label: 'Blizzard', hint: 'Whiteout wind & lens frost' },
+  { id: 'golden_sunbreak', label: 'Rainbow', hint: 'Golden sunbreak after rain' },
   { id: 'clear_night', label: 'Night', hint: 'Starfield & hearth light' },
 ];

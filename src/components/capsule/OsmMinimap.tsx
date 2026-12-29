@@ -1,6 +1,12 @@
 import { MouseEvent, MutableRefObject, useEffect, useRef, useState } from 'react';
 import { Home, Maximize2, Minimize2 } from 'lucide-react';
-import { CameraTelemetry, OsmSceneData, PlaceCapsule } from '../../types/ort';
+import {
+  CameraTelemetry,
+  OsmSceneData,
+  PlaceCapsule,
+  ShelterZoneDef,
+  WeatherBeaconDef,
+} from '../../types/ort';
 import { HERO_COLLIDERS } from '../../services/osmSceneService';
 
 interface OsmMinimapProps {
@@ -9,6 +15,10 @@ interface OsmMinimapProps {
   telemetryRef: MutableRefObject<CameraTelemetry>;
   walkTargetRef: MutableRefObject<{ x: number; z: number } | null>;
   onResetToShelter: () => void;
+  beacons?: WeatherBeaconDef[];
+  calibratedIds?: Set<string>;
+  shelterZones?: ShelterZoneDef[];
+  hideIdentity?: boolean;
 }
 
 const DEG_LAT_TO_M = 111320;
@@ -51,6 +61,10 @@ export function OsmMinimap({
   telemetryRef,
   walkTargetRef,
   onResetToShelter,
+  beacons = [],
+  calibratedIds,
+  shelterZones = [],
+  hideIdentity = false,
 }: OsmMinimapProps) {
   const [expanded, setExpanded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -229,6 +243,50 @@ export function OsmMinimap({
             );
           }
 
+          // 6b. Soft teal dashed shelter cover zones
+          if (shelterZones.length > 0) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(141, 194, 181, 0.65)';
+            ctx.fillStyle = 'rgba(141, 194, 181, 0.12)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([3, 3]);
+            for (const sz of shelterZones) {
+              ctx.fillRect(
+                toX(sz.minX),
+                toY(sz.minZ),
+                (sz.maxX - sz.minX) * pxPerMeter,
+                (sz.maxZ - sz.minZ) * pxPerMeter
+              );
+              ctx.strokeRect(
+                toX(sz.minX),
+                toY(sz.minZ),
+                (sz.maxX - sz.minX) * pxPerMeter,
+                (sz.maxZ - sz.minZ) * pxPerMeter
+              );
+            }
+            ctx.restore();
+          }
+
+          // 6c. Weather beacons (pulsing amber diamond -> teal when calibrated)
+          if (beacons.length > 0) {
+            const pWave = 0.5 + 0.5 * Math.sin(performance.now() * 0.005);
+            for (const b of beacons) {
+              const bx = toX(b.x);
+              const by = toY(b.z);
+              const done = Boolean(calibratedIds?.has(b.id));
+              ctx.save();
+              ctx.translate(bx, by);
+              ctx.rotate(Math.PI / 4);
+              const s = done ? 3.8 : 4.2 + pWave * 1.4;
+              ctx.fillStyle = done ? '#7dd3c2' : '#ffb14d';
+              ctx.strokeStyle = '#0c1218';
+              ctx.lineWidth = 1.2;
+              ctx.fillRect(-s / 2, -s / 2, s, s);
+              ctx.strokeRect(-s / 2, -s / 2, s, s);
+              ctx.restore();
+            }
+          }
+
           // 7. Click-to-walk target pulse ring
           const wt = walkTargetRef.current;
           if (wt) {
@@ -277,8 +335,9 @@ export function OsmMinimap({
 
           // Update footer DOM text without React state churn
           if (streetLabelRef.current) {
-            streetLabelRef.current.textContent =
-              tel.nearestRoadName ?? `${place.identity.shortName} grounds`;
+            streetLabelRef.current.textContent = hideIdentity
+              ? 'Mystery location · sector masked'
+              : (tel.nearestRoadName ?? `${place.identity.shortName} grounds`);
           }
           if (distLabelRef.current) {
             const dist = Math.round(Math.hypot(tel.playerX, tel.playerZ));
@@ -290,7 +349,19 @@ export function OsmMinimap({
     };
     raf = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(raf);
-  }, [mapSize, pxPerMeter, osmData, place.id, place.identity.shortName, telemetryRef, walkTargetRef]);
+  }, [
+    mapSize,
+    pxPerMeter,
+    osmData,
+    place.id,
+    place.identity.shortName,
+    telemetryRef,
+    walkTargetRef,
+    beacons,
+    calibratedIds,
+    shelterZones,
+    hideIdentity,
+  ]);
 
   const handleCanvasClick = (e: MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -338,15 +409,24 @@ export function OsmMinimap({
         </div>
       </div>
 
-      <div className="px-1.5 flex items-center justify-between gap-2 font-mono text-[9px] text-[#b9b4aa] tabular-nums" style={{ maxWidth: `${mapSize}px` }}>
+      <div className="px-1.5 flex items-center justify-between gap-2 font-mono text-[8.5px] text-[#b9b4aa] tabular-nums" style={{ maxWidth: `${mapSize}px` }}>
         <span ref={streetLabelRef} className="truncate text-[#e6e1d7]">
           {place.identity.shortName}
         </span>
         <span className="shrink-0 flex items-center gap-1">
           <span ref={distLabelRef} className="text-[#8dc2b5]">0m</span>
-          <span className="opacity-35">·</span>
-          <span className="opacity-70">©OSM</span>
         </span>
+      </div>
+      <div className="px-1.5 pb-0.5 flex items-center justify-end font-mono text-[7px] text-[#b9b4aa]/65" style={{ maxWidth: `${mapSize}px` }}>
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="hover:text-[#a9d5cb] underline underline-offset-2 transition-colors truncate"
+          title="OpenStreetMap contributors (ODbL) — supplies footprints and road vectors only"
+        >
+          © OpenStreetMap contributors
+        </a>
       </div>
     </div>
   );

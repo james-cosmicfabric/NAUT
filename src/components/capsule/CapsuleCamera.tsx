@@ -13,6 +13,7 @@ import {
   localToLatLon,
   resolvePlayerCollision,
 } from '../../services/osmSceneService';
+import { ambientAudio } from '../../services/ambientAudioEngine';
 
 interface CapsuleCameraProps {
   place: PlaceCapsule;
@@ -21,6 +22,11 @@ interface CapsuleCameraProps {
   terrain: DecodedRealTerrain | null;
   osmData: OsmSceneData | null;
   walkTargetRef: MutableRefObject<{ x: number; z: number } | null>;
+  inputLocked?: boolean;
+  weatherWindKmh?: number;
+  isSheltered?: boolean;
+  isSnowy?: boolean;
+  isWet?: boolean;
   onTelemetryFrame?: (t: CameraTelemetry) => void;
 }
 
@@ -61,12 +67,22 @@ export function CapsuleCamera({
   terrain,
   osmData,
   walkTargetRef,
+  inputLocked = false,
+  weatherWindKmh = 8,
+  isSheltered = false,
+  isSnowy = false,
+  isWet = false,
   onTelemetryFrame,
 }: CapsuleCameraProps) {
   const { camera, gl } = useThree();
   const isDraggingRef = useRef(false);
   const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const keysRef = useRef<Set<string>>(new Set());
+  const inputLockedRef = useRef(inputLocked);
+  inputLockedRef.current = inputLocked;
+  const gustRef = useRef({ wind: weatherWindKmh, sheltered: isSheltered, snowy: isSnowy, wet: isWet });
+  gustRef.current = { wind: weatherWindKmh, sheltered: isSheltered, snowy: isSnowy, wet: isWet };
+  const lastStepCountRef = useRef(0);
 
   const currentPosRef = useRef(new THREE.Vector3(...viewpoint.position));
   const velocityRef = useRef({ x: 0, z: 0 });
@@ -124,9 +140,10 @@ export function CapsuleCamera({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewpoint.id, viewpointResetToken]);
 
-  // Keyboard walking listener (ignores inputs inside form fields)
+  // Keyboard walking listener (ignores inputs inside form fields or when inputLocked)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (inputLockedRef.current) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const code = e.code;
       if (
@@ -166,6 +183,7 @@ export function CapsuleCamera({
     dom.style.cursor = 'grab';
 
     const onPointerDown = (e: PointerEvent) => {
+      if (inputLockedRef.current) return;
       if (e.button !== 0) return;
       isDraggingRef.current = true;
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
@@ -173,7 +191,7 @@ export function CapsuleCamera({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!isDraggingRef.current) return;
+      if (!isDraggingRef.current || inputLockedRef.current) return;
       const dx = e.clientX - lastPointerRef.current.x;
       const dy = e.clientY - lastPointerRef.current.y;
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
@@ -195,11 +213,13 @@ export function CapsuleCamera({
     };
 
     const onWheel = (e: WheelEvent) => {
+      if (inputLockedRef.current) return;
       e.preventDefault();
       targetFovRef.current = THREE.MathUtils.clamp(targetFovRef.current + e.deltaY * 0.025, 36, 70);
     };
 
     const onDoubleClick = (e: MouseEvent) => {
+      if (inputLockedRef.current) return;
       const rect = dom.getBoundingClientRect();
       const ndc = new THREE.Vector2(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -244,8 +264,12 @@ export function CapsuleCamera({
     };
   }, [gl, camera, walkTargetRef]);
 
-  useFrame((_, rawDelta) => {
+  useFrame(({ clock }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
+    if (inputLockedRef.current && keysRef.current.size > 0) {
+      keysRef.current.clear();
+      isDraggingRef.current = false;
+    }
     const keys = keysRef.current;
 
     // 1. Read manual WASD / Arrow movement input
@@ -360,6 +384,14 @@ export function CapsuleCamera({
       const stepDist = Math.hypot(nextX - prevX, nextZ - prevZ);
       walkDistRef.current += stepDist;
 
+      // Subtle footsteps synced to stride cycle
+      const stepCount = Math.floor(walkDistRef.current / 1.85);
+      if (stepCount > lastStepCountRef.current) {
+        lastStepCountRef.current = stepCount;
+        const surf = gustRef.current.snowy ? 'snow' : gustRef.current.wet ? 'wet' : 'grass';
+        ambientAudio.playFootstep(surf);
+      }
+
       // Cancel auto-walk target if cleanly blocked by a building wall for > 0.35s
       if (walkTargetRef.current && !hasManualInput && speedNow > 0.6 && stepDist < dt * 0.35) {
         blockedTimeRef.current += dt;
@@ -392,7 +424,13 @@ export function CapsuleCamera({
     currentFovRef.current = THREE.MathUtils.lerp(currentFovRef.current, targetFovRef.current, fovEase);
 
     camera.position.copy(currentPosRef.current);
-    eulerRef.current.set(currentPitchRef.current, currentYawRef.current, 0, 'YXZ');
+    // Subtle storm wind buffeting when exposed in strong gusts
+    const g = gustRef.current;
+    const windAmt = !g.sheltered && g.wind > 20 ? Math.min(1, (g.wind - 20) / 38) : 0;
+    const ct = clock.getElapsedTime();
+    const swayRoll = windAmt * (Math.sin(ct * 2.1) * 0.008 + Math.sin(ct * 5.3) * 0.003);
+    const swayPitch = windAmt * Math.cos(ct * 1.7) * 0.005;
+    eulerRef.current.set(currentPitchRef.current + swayPitch, currentYawRef.current, swayRoll, 'YXZ');
     camera.quaternion.setFromEuler(eulerRef.current);
 
     if (camera instanceof THREE.PerspectiveCamera) {

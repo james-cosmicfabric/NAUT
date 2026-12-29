@@ -20,17 +20,18 @@ export function SolarMinimap({ date, activePlanet, playerPositionAu, isTraveling
   const scale = (center - 14) / 50;
   const positions = useMemo(() => currentPlanetPositions(date), [date]);
   const activePosition = positions.find((row) => row.id === activePlanet);
+  const activeEntry = PLANET_BY_ID[activePlanet];
   const activeDistanceAu = activePosition
     ? Math.hypot(activePosition.x, activePosition.y, activePosition.z).toFixed(2)
     : '—';
-  const timeLabel = `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')} UTC`;
+  const utcDateStr = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+  const timeLabel = `${utcDateStr} ${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')} UTC`;
 
   return (
-    <section className={`ort-glass rounded-xl p-2 transition-[width] duration-300 ${expanded ? 'w-[256px]' : 'w-[186px]'}`} aria-label="Current solar system positions">
-      <header className="px-1 flex items-center justify-between gap-2 font-mono text-[8.5px] tracking-[0.14em] uppercase text-[#b9b4aa]/80">
-        <span className="whitespace-nowrap truncate">Solar Map · J2000</span>
+    <section className={`ort-glass rounded-xl p-2 transition-[width] duration-300 ${expanded ? 'w-[256px]' : 'w-[196px]'}`} aria-label="Current solar system positions">
+      <header className="px-1 flex items-center justify-between gap-2 font-mono text-[8.5px] tracking-[0.12em] uppercase text-[#b9b4aa]/80" title="Reference frame: ECLIPJ2000 | Ephemeris: Live NASA/JPL Keplerian fit">
+        <span className="whitespace-nowrap truncate">ECLIPJ2000 · LIVE</span>
         <div className="flex items-center gap-1 shrink-0">
-          <span className="text-[#8dc2b5]">LIVE</span>
           <button type="button" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? 'Shrink solar map' : 'Expand solar map'} className="ml-0.5 rounded p-0.5 hover:bg-white/10 text-[#b9b4aa]/75">
             {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
           </button>
@@ -54,13 +55,26 @@ export function SolarMinimap({ date, activePlanet, playerPositionAu, isTraveling
             className={onSelectPlanet ? 'cursor-pointer' : undefined}
           >
             <title>{`${id} (${Math.hypot(planet.x, planet.y, planet.z).toFixed(2)} AU)`}</title>
-            <path d={path} fill="none" stroke={planet.color} strokeOpacity={selected ? 0.6 : 0.27} strokeWidth={selected ? 1.15 : 0.7} pointerEvents="none" />
+            <path d={path} fill="none" stroke={planet.color} strokeOpacity={selected ? 0.65 : 0.27} strokeWidth={selected ? 1.15 : 0.7} strokeDasharray={id === 'PLUTO' ? '2.5 2.5' : undefined} pointerEvents="none" />
             {onSelectPlanet && <circle cx={x} cy={y} r="7.5" fill="transparent" />}
             <circle cx={x} cy={y} r={selected ? 3.7 : 2.5} fill={planet.color} stroke={selected ? '#f4f1ea' : '#081019'} strokeWidth={selected ? 1.2 : 0.75} />
             {selected && <circle cx={x} cy={y} r="6.4" fill="none" stroke={planet.color} strokeOpacity="0.72" strokeWidth="0.8" pointerEvents="none" />}
             {selected && <text x={x + 7} y={y - 7} fill="#f4f1ea" fontFamily="monospace" fontSize="7.5" pointerEvents="none">{id}</text>}
           </g>;
         })}
+        {playerPositionAu && isTraveling && activePosition && (
+          <line
+            x1={center + playerPositionAu.x * scale}
+            y1={center - playerPositionAu.y * scale}
+            x2={center + activePosition.x * scale}
+            y2={center - activePosition.y * scale}
+            stroke="#8dc2b5"
+            strokeOpacity="0.65"
+            strokeWidth="1.1"
+            strokeDasharray="3 2.5"
+            pointerEvents="none"
+          />
+        )}
         {playerPositionAu && (
           <g pointerEvents="none">
             <title>{isTraveling ? 'Player in transit' : 'Player position'}</title>
@@ -87,18 +101,19 @@ export function SolarMinimap({ date, activePlanet, playerPositionAu, isTraveling
         <path d={`M12 ${mapSize - 12}h${10 * scale}`} stroke="#b9b4aa" strokeWidth="1" />
         <text x="12" y={mapSize - 17} fill="#b9b4aa" fontFamily="monospace" fontSize="7.5">10 AU</text>
       </svg>
-      <footer className="px-1 pt-1 flex items-center justify-between">
+      <footer className="px-1 pt-1 flex items-center justify-between gap-1.5">
         <div className="min-w-0">
-          <div className="font-mono text-[8px] tracking-[0.1em] text-[#c2bdb3]/70">{activePlanet} · {activeDistanceAu} AU</div>
-          <div className="font-mono text-[7px] tracking-[0.08em] text-[#c2bdb3]/45">10 AU SCALE · {timeLabel}</div>
-          <div className="max-w-[145px] truncate font-mono text-[6.5px] tracking-[0.04em] text-[#8dc2b5]/65" title={`Interpretive data sonification; not sound heard in space. Basis: ${PLANET_BY_ID[activePlanet].soundscapeBasis}`}>
-            DATA SONIFICATION · {PLANET_BY_ID[activePlanet].soundscapeBasis}
+          <div className="font-mono text-[8px] tracking-[0.08em] text-[#e8e3d9]/85 tabular-nums">
+            {activePlanet} · r {activeDistanceAu} · a {activeEntry.semiMajorAxisAu.toFixed(2)} AU
           </div>
-          <div className="max-w-[145px] truncate font-mono text-[6.5px] tracking-[0.04em] text-[#c2bdb3]/55" title={`Featured known moons: ${(PLANET_BY_ID[activePlanet].moons ?? []).map((moon) => moon.name).join(', ') || 'none'}`}>
-            FEATURED MOONS · {(PLANET_BY_ID[activePlanet].moons ?? []).map((moon) => moon.name).join(' · ') || 'None known'}
+          <div className="font-mono text-[6.5px] tracking-[0.06em] text-[#ffd58a]/75">
+            ORBITS TO SCALE · BODIES EXAGGERATED
+          </div>
+          <div className="font-mono text-[6.5px] tracking-[0.06em] text-[#c2bdb3]/50 tabular-nums">
+            {timeLabel}
           </div>
         </div>
-        <button type="button" onClick={onToggleAudio} aria-label={audioEnabled ? 'Mute solar scene sound' : 'Enable solar scene sound'} aria-pressed={audioEnabled} title={audioEnabled ? 'Mute sound' : 'Enable sound'} className="rounded-full w-7 h-7 grid place-items-center text-[#f4f1ea] hover:bg-white/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#8dc2b5]">
+        <button type="button" onClick={onToggleAudio} aria-label={audioEnabled ? 'Mute solar scene sound' : 'Enable solar scene sound'} aria-pressed={audioEnabled} title={audioEnabled ? 'Mute sound' : 'Enable sound'} className="shrink-0 rounded-full w-7 h-7 grid place-items-center text-[#f4f1ea] hover:bg-white/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#8dc2b5]">
           {audioEnabled ? <Volume2 className="w-3.5 h-3.5 text-[#8dc2b5]" /> : <VolumeX className="w-3.5 h-3.5 text-[#b9b4aa]/75" />}
         </button>
       </footer>

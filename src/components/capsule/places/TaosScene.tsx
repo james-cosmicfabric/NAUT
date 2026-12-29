@@ -109,6 +109,46 @@ function TaosAdobeCompound({
       {/* Upper stepped adobe tier */}
       <mesh position={[-2.1, 4.78, -4.3]} geometry={upperBlock} material={adobeDarkMat} castShadow receiveShadow />
 
+      {/* Stepped perimeter parapet coping rims conveying thick earthen wall mass */}
+      <mesh position={[0, 3.88, -0.04]} material={adobeDarkMat} castShadow receiveShadow>
+        <boxGeometry args={[13.48, 0.34, 0.56]} />
+      </mesh>
+      <mesh position={[0, 3.88, -7.16]} material={adobeDarkMat} castShadow receiveShadow>
+        <boxGeometry args={[13.48, 0.34, 0.56]} />
+      </mesh>
+      <mesh position={[-6.46, 3.88, -3.6]} material={adobeDarkMat} castShadow receiveShadow>
+        <boxGeometry args={[0.56, 0.34, 7.6]} />
+      </mesh>
+      <mesh position={[6.46, 3.88, -3.6]} material={adobeDarkMat} castShadow receiveShadow>
+        <boxGeometry args={[0.56, 0.34, 7.6]} />
+      </mesh>
+      <mesh position={[-2.1, 5.96, -1.72]} material={adobeMat} castShadow receiveShadow>
+        <boxGeometry args={[6.88, 0.3, 0.48]} />
+      </mesh>
+      <mesh position={[-2.1, 5.96, -6.88]} material={adobeMat} castShadow receiveShadow>
+        <boxGeometry args={[6.88, 0.3, 0.48]} />
+      </mesh>
+
+      {/* Angled adobe corner buttresses (contrafuertes) anchoring compound walls */}
+      <mesh position={[-6.78, 1.12, -0.45]} rotation={[0, 0, -0.22]} material={adobeDarkMat} castShadow receiveShadow>
+        <boxGeometry args={[0.82, 2.38, 1.05]} />
+      </mesh>
+      <mesh position={[6.78, 1.12, -0.45]} rotation={[0, 0, 0.22]} material={adobeDarkMat} castShadow receiveShadow>
+        <boxGeometry args={[0.82, 2.38, 1.05]} />
+      </mesh>
+      <mesh position={[-6.78, 1.12, -6.6]} rotation={[0, 0, -0.22]} material={adobeDarkMat} castShadow receiveShadow>
+        <boxGeometry args={[0.82, 2.38, 1.05]} />
+      </mesh>
+      <mesh position={[6.78, 1.12, -6.6]} rotation={[0, 0, 0.22]} material={adobeDarkMat} castShadow receiveShadow>
+        <boxGeometry args={[0.82, 2.38, 1.05]} />
+      </mesh>
+
+      {/* Compacted flagstone apron beneath portale threshold */}
+      <mesh position={[-1.4, 0.03, 2.75]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[12.4, 6.2]} />
+        <meshStandardMaterial color="#b99f83" roughness={0.95} />
+      </mesh>
+
       {/* Protruding peeled-pine vigas (lower & upper) */}
       {[-5.4, -3.9, -2.4, -0.9, 0.6, 2.1, 3.6, 5.1].map((vx, i) => (
         <mesh key={`lv-${i}`} position={[vx, 3.45, 0.35]} rotation={[Math.PI / 2, 0, 0]} material={barkMat} castShadow>
@@ -121,11 +161,17 @@ function TaosAdobeCompound({
         </mesh>
       ))}
 
-      {/* Carved timber canales (roof rain spouts) */}
+      {/* Carved timber canales (roof rain spouts) + limestone splash pads */}
       {[-3.1, 2.9].map((cx, i) => (
-        <mesh key={`cn-${i}`} position={[cx, 3.74, 0.72]} material={barkMat} castShadow>
-          <boxGeometry args={[0.26, 0.16, 1.55]} />
-        </mesh>
+        <group key={`cn-${i}`}>
+          <mesh position={[cx, 3.74, 0.72]} material={barkMat} castShadow>
+            <boxGeometry args={[0.26, 0.16, 1.55]} />
+          </mesh>
+          <mesh position={[cx, 0.045, 1.48]} receiveShadow>
+            <cylinderGeometry args={[0.52, 0.58, 0.09, 10]} />
+            <meshStandardMaterial color="#9e9282" roughness={0.9} />
+          </mesh>
+        </group>
       ))}
 
       {/* Shaded Portale veranda with round pine posts, zapata corbels, and latillas ceiling */}
@@ -166,31 +212,27 @@ function TaosAdobeCompound({
         <boxGeometry args={[1.18, 2.1, 0.12]} />
       </mesh>
 
-      {/* Recessed turquoise-framed reflective glass windows */}
-      <ArchitecturalWindow
-        position={[-3.3, 1.72, 0.16]}
-        width={1.16}
-        height={0.96}
-        frameColor="#4e8082"
-        glow={windowGlow}
-        glowColor="#f4a848"
-      />
-      <ArchitecturalWindow
-        position={[3.8, 1.72, 0.16]}
-        width={1.16}
-        height={0.96}
-        frameColor="#4e8082"
-        glow={windowGlow * 0.9}
-        glowColor="#f4a848"
-      />
-      <ArchitecturalWindow
-        position={[-2.1, 4.72, -1.52]}
-        width={1.08}
-        height={0.88}
-        frameColor="#4e8082"
-        glow={windowGlow * 0.72}
-        glowColor="#f4a848"
-      />
+      {/* Deep recessed adobe wall reveals (~45 cm thickness) framing turquoise windows */}
+      {[
+        { pos: [-3.3, 1.72, 0.06] as [number, number, number], w: 1.46, h: 1.24, gw: 1.16, gh: 0.96, g: windowGlow },
+        { pos: [3.8, 1.72, 0.06] as [number, number, number], w: 1.46, h: 1.24, gw: 1.16, gh: 0.96, g: windowGlow * 0.9 },
+        { pos: [-2.1, 4.72, -1.62] as [number, number, number], w: 1.38, h: 1.16, gw: 1.08, gh: 0.88, g: windowGlow * 0.72 },
+      ].map((win, idx) => (
+        <group key={`rw-${idx}`}>
+          {/* Thick battered adobe surround reveal */}
+          <mesh position={[win.pos[0], win.pos[1], win.pos[2] + 0.03]} material={adobeDarkMat} castShadow receiveShadow>
+            <boxGeometry args={[win.w, win.h, 0.18]} />
+          </mesh>
+          <ArchitecturalWindow
+            position={[win.pos[0], win.pos[1], win.pos[2] + 0.11]}
+            width={win.gw}
+            height={win.gh}
+            frameColor="#4e8082"
+            glow={win.g}
+            glowColor="#f4a848"
+          />
+        </group>
+      ))}
 
       {/* Sculpted earthen horno beehive oven with recessed arched fire opening */}
       <group position={[7.8, 0, 3.2]}>
@@ -359,18 +401,30 @@ export function TaosScene({ place, weather, solar, onTerrainReady }: SceneProps)
         />
       ))}
 
-      {/* High-desert clustered alpha-cutout silvery Artemisia sagebrush */}
+      {/* Ecological high-desert vegetation: landform-grouped sagebrush & golden rabbitbrush */}
       <BotanicalTuftField
         species="sagebrush"
-        count={1600}
-        spreadX={108}
-        spreadZ={108}
-        center={[0, 0, -2]}
-        excludeRadius={11}
-        height={0.76}
-        width={1.12}
+        count={920}
+        spreadX={116}
+        spreadZ={116}
+        center={[-8, 0, -10]}
+        excludeRadius={17}
+        height={0.72}
+        width={1.05}
         weather={weather}
         seed={29}
+      />
+      <BotanicalTuftField
+        species="rabbitbrush"
+        count={420}
+        spreadX={108}
+        spreadZ={108}
+        center={[14, 0, 4]}
+        excludeRadius={18}
+        height={0.64}
+        width={0.94}
+        weather={weather}
+        seed={73}
       />
 
       {/* Night lights: Pueblo plaza lanterns + a courtyard campfire */}

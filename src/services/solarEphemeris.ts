@@ -85,6 +85,21 @@ export function planetOrbitPath(id: PlanetId, date: Date, samples = 160): Array<
   });
 }
 
+export function planetOrbitPath3D(
+  id: PlanetId,
+  date: Date,
+  samples = 256
+): Array<[number, number, number]> {
+  const el = ELEMENTS.find((row) => row.id === id);
+  if (!el) return [];
+  const T = centuriesAt(date);
+  return Array.from({ length: samples + 1 }, (_, index) => {
+    const E = (index / samples) * Math.PI * 2;
+    const p = pointAt(el, T, E);
+    return [p.x, p.y, p.z];
+  });
+}
+
 export function planetPosition(id: PlanetId, date: Date): HeliocentricPoint | undefined {
   return currentPlanetPositions(date).find((row) => row.id === id);
 }

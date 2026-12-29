@@ -41,6 +41,10 @@ const HERO_EXCLUSIONS: Record<PlaceId, HeroExclusionZone[]> = {
     { cx: -6.2, cz: 2.2, rx: 9.0, rz: 9.0 },
     { cx: 3.2, cz: 10.6, rx: 6.0, rz: 6.0 },
   ],
+  cazin: [
+    { cx: -7.5, cz: 4.5, rx: 11.0, rz: 11.0 },
+    { cx: 3.6, cz: 11.4, rx: 6.5, rz: 6.5 },
+  ],
 };
 
 // Solid collision boxes for the hero authored buildings so player walks around walls smoothly
@@ -60,6 +64,9 @@ export const HERO_COLLIDERS: Record<PlaceId, Array<{ minX: number; maxX: number;
   ],
   bruny: [
     { minX: -10.8, maxX: -1.6, minZ: -1.4, maxZ: 5.4 },
+  ],
+  cazin: [
+    { minX: -12.4, maxX: -2.6, minZ: -0.2, maxZ: 9.2 },
   ],
 };
 

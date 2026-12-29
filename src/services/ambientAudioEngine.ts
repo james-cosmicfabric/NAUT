@@ -77,6 +77,7 @@ class AmbientAudioEngine {
 
   private dropletTimer: number | null = null;
   private isEnabled = false;
+  private isSheltered = false;
 
   // Orbital soundscape (per-solar-system-body) — a separate layer from the
   // terrestrial wind/rain/place baseline. Driven by `setPlanetSoundscape` and
@@ -309,10 +310,11 @@ class AmbientAudioEngine {
     const now = this.ctx.currentTime;
     const { windSpeedKmh, windGustsKmh, rainIntensity, snowIntensity, placeId, roofMaterial } = this.params;
 
-    // Wind mapping
+    // Wind mapping (muffled when stepping under shelter)
     const effWind = Math.min(45, windSpeedKmh * 0.75 + windGustsKmh * 0.25);
-    const windFreq = 190 + (effWind / 45) * 560;
-    const windGainVal = 0.035 + (effWind / 45) * 0.24;
+    const windShelterMult = this.isSheltered ? 0.52 : 1.0;
+    const windFreq = (190 + (effWind / 45) * 560) * (this.isSheltered ? 0.74 : 1.0);
+    const windGainVal = (0.035 + (effWind / 45) * 0.24) * windShelterMult;
     this.windFilter.frequency.setTargetAtTime(windFreq, now, 0.55);
     this.windGain.gain.setTargetAtTime(windGainVal, now, 0.55);
 
@@ -321,15 +323,24 @@ class AmbientAudioEngine {
       this.snowShelf.gain.setTargetAtTime(snowIntensity > 0.1 ? -4.5 * snowIntensity : 0, now, 0.8);
     }
 
-    // Rain wash tuned by roof material
+    // Rain wash tuned by roof material (boosted warm roof acoustics under eaves!)
     const rainFreqMap: Record<RoofMaterial, number> = {
       tin: 1950,
       timber: 960,
       thatch: 520,
       earth: 460,
     };
-    this.rainFilter.frequency.setTargetAtTime(rainFreqMap[roofMaterial], now, 0.4);
-    this.rainGain.gain.setTargetAtTime(rainIntensity > 0.05 ? 0.05 + rainIntensity * 0.22 : 0.0, now, 0.45);
+    const rainShelterMult = this.isSheltered ? 1.32 : 1.0;
+    this.rainFilter.frequency.setTargetAtTime(
+      rainFreqMap[roofMaterial] * (this.isSheltered ? 1.06 : 0.88),
+      now,
+      0.4
+    );
+    this.rainGain.gain.setTargetAtTime(
+      rainIntensity > 0.05 ? (0.05 + rainIntensity * 0.22) * rainShelterMult : 0.0,
+      now,
+      0.45
+    );
 
     // Stable local place baseline (invariant to rainfall)
     if (
@@ -356,6 +367,13 @@ class AmbientAudioEngine {
         this.baselineLowGain.gain.setTargetAtTime(0.028, now, 0.6);
         this.baselineHighFilter.frequency.setTargetAtTime(1250, now, 0.6);
         this.baselineHighGain.gain.setTargetAtTime(0.032, now, 0.6);
+        this.surfLfoGain.gain.setTargetAtTime(0, now, 0.6);
+      } else if (placeId === 'cazin') {
+        // Hillside orchard breeze & subtle valley floor hum
+        this.baselineLowFilter.frequency.setTargetAtTime(240, now, 0.6);
+        this.baselineLowGain.gain.setTargetAtTime(0.055, now, 0.6);
+        this.baselineHighFilter.frequency.setTargetAtTime(1100, now, 0.6);
+        this.baselineHighGain.gain.setTargetAtTime(0.038, now, 0.6);
         this.surfLfoGain.gain.setTargetAtTime(0, now, 0.6);
       } else {
         // Taos high desert quiet plateau air
@@ -775,6 +793,136 @@ class AmbientAudioEngine {
 
   public getEnabled(): boolean {
     return this.isEnabled;
+  }
+
+  public setSheltered(sheltered: boolean): void {
+    if (this.isSheltered === sheltered) return;
+    this.isSheltered = sheltered;
+    this.applyParams();
+  }
+
+  public triggerThunder(distanceM: number): void {
+    if (!this.isEnabled || !this.ctx || !this.noiseBuffer || !this.masterGain) return;
+    const ctx = this.ctx;
+    const delaySec = Math.max(0.12, Math.min(2.6, distanceM / 343));
+    const startAt = ctx.currentTime + delaySec;
+    const prox = 1 - Math.max(0, Math.min(1, distanceM / 320));
+
+    // Sharp initial crack for closer strikes
+    if (prox > 0.35) {
+      const crackSrc = ctx.createBufferSource();
+      crackSrc.buffer = this.noiseBuffer;
+      const crackFilter = ctx.createBiquadFilter();
+      crackFilter.type = 'bandpass';
+      crackFilter.frequency.setValueAtTime(1250, startAt);
+      crackFilter.Q.setValueAtTime(1.1, startAt);
+      const crackGain = ctx.createGain();
+      crackGain.gain.setValueAtTime(0.0001, startAt);
+      crackGain.gain.exponentialRampToValueAtTime(0.45 * prox, startAt + 0.018);
+      crackGain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.38);
+      crackSrc.connect(crackFilter).connect(crackGain).connect(this.masterGain);
+      crackSrc.start(startAt, Math.random() * 3.0, 0.45);
+    }
+
+    // Deep rolling sub-thunder tail
+    const rumbleSrc = ctx.createBufferSource();
+    rumbleSrc.buffer = this.noiseBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(160 + prox * 120, startAt);
+    lp.frequency.exponentialRampToValueAtTime(48, startAt + 3.2);
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(0.0001, startAt);
+    rg.gain.exponentialRampToValueAtTime(0.32 + prox * 0.4, startAt + 0.14);
+    rg.gain.exponentialRampToValueAtTime(0.18 + prox * 0.14, startAt + 0.9);
+    rg.gain.exponentialRampToValueAtTime(0.0001, startAt + 3.6);
+    rumbleSrc.connect(lp).connect(rg).connect(this.masterGain);
+    rumbleSrc.start(startAt, Math.random() * 2.0, 3.8);
+  }
+
+  public playFootstep(surface: 'grass' | 'snow' | 'wet'): void {
+    if (!this.isEnabled || !this.ctx || !this.noiseBuffer || !this.masterGain) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    const gain = ctx.createGain();
+
+    if (surface === 'snow') {
+      filter.frequency.setValueAtTime(750 + Math.random() * 260, now);
+      filter.Q.setValueAtTime(1.8, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.055, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    } else if (surface === 'wet') {
+      filter.frequency.setValueAtTime(1500 + Math.random() * 600, now);
+      filter.Q.setValueAtTime(2.6, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.05, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    } else {
+      filter.frequency.setValueAtTime(340 + Math.random() * 140, now);
+      filter.Q.setValueAtTime(1.3, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.048, now + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+    }
+
+    src.connect(filter).connect(gain).connect(this.masterGain);
+    src.start(now, Math.random() * 4.5, 0.14);
+  }
+
+  public playInstrumentSfx(
+    kind: 'beacon' | 'shutter' | 'lock' | 'complete' | 'guess_right' | 'guess_wrong'
+  ): void {
+    if (!this.isEnabled || !this.ctx || !this.masterGain) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    const tone = (freq: number, start: number, dur: number, peak: number, type: OscillatorType = 'sine') => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(peak, start + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(g).connect(this.masterGain!);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    };
+
+    if (kind === 'beacon') {
+      tone(523.25, now, 0.18, 0.14, 'triangle');
+      tone(783.99, now + 0.11, 0.28, 0.16, 'sine');
+    } else if (kind === 'lock') {
+      tone(987.77, now, 0.09, 0.09, 'sine');
+    } else if (kind === 'shutter') {
+      if (this.noiseBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 1800;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.exponentialRampToValueAtTime(0.24, now + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+        src.connect(hp).connect(g).connect(this.masterGain);
+        src.start(now, Math.random() * 4.0, 0.07);
+      }
+      tone(1320, now + 0.02, 0.08, 0.05, 'triangle');
+    } else if (kind === 'complete' || kind === 'guess_right') {
+      tone(523.25, now, 0.35, 0.13, 'triangle');
+      tone(659.25, now + 0.12, 0.35, 0.13, 'triangle');
+      tone(783.99, now + 0.24, 0.55, 0.16, 'sine');
+      tone(1046.5, now + 0.36, 0.72, 0.12, 'sine');
+    } else if (kind === 'guess_wrong') {
+      tone(220, now, 0.22, 0.12, 'sawtooth');
+      tone(185, now + 0.14, 0.3, 0.1, 'sawtooth');
+    }
   }
 }
 

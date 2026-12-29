@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { PLACE_REGISTRY } from './data/placeRegistry';
-import { PlaceCapsule, PlaceId, ResolvedWeatherState } from './types/ort';
+import { PLACE_MAP, PLACE_REGISTRY } from './data/placeRegistry';
+import { GameMode, PlaceCapsule, PlaceId, ResolvedWeatherState } from './types/ort';
 import { fetchPlaceWeather, prefetchAllPlacesWeather } from './services/weatherResolver';
 import { ambientAudio, ambientAudioParamsFromWeather } from './services/ambientAudioEngine';
 import { GlobeView } from './components/globe/GlobeView';
@@ -9,12 +9,13 @@ import { DebugPanel } from './components/DebugPanel';
 
 export function App() {
   const [viewMode, setViewMode] = useState<'globe' | 'capsule'>('globe');
+  const [gameMode, setGameMode] = useState<GameMode>('atlas');
   const [selectedPlace, setSelectedPlace] = useState<PlaceCapsule | null>(null);
   const [weatherMap, setWeatherMap] = useState<Partial<Record<PlaceId, ResolvedWeatherState>>>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(true);
 
-  // Prefetch live meteorological data for all 4 curated launch nodes
+  // Prefetch live meteorological data for all curated launch nodes
   useEffect(() => {
     let cancelled = false;
     prefetchAllPlacesWeather(PLACE_REGISTRY).then((all) => {
@@ -26,8 +27,9 @@ export function App() {
   }, []);
 
   const handleEnterPlace = useCallback(
-    async (place: PlaceCapsule) => {
+    async (place: PlaceCapsule, mode: GameMode = 'atlas') => {
       (document.activeElement as HTMLElement | null)?.blur?.();
+      setGameMode(mode);
       setSelectedPlace(place);
       setViewMode('capsule');
       if (!weatherMap[place.id]) {
@@ -54,6 +56,28 @@ export function App() {
     [audioEnabled, weatherMap]
   );
 
+  const handleSelectPlaceById = useCallback(
+    (id: PlaceId, mode: GameMode) => {
+      const target = PLACE_MAP[id];
+      if (!target) return;
+      handleStartPlace(target);
+      void handleEnterPlace(target, mode);
+    },
+    [handleEnterPlace, handleStartPlace]
+  );
+
+  const handlePlayStormChase = useCallback(() => {
+    const stormCandidates: PlaceId[] = ['cazin', 'lauterbrunnen', 'bruny', 'shirakawago', 'taos'];
+    const pick = stormCandidates[Math.floor(Math.random() * 2)]; // prioritize Cazin / Lauterbrunnen on first click
+    handleSelectPlaceById(pick, 'storm_chase');
+  }, [handleSelectPlaceById]);
+
+  const handlePlayDetective = useCallback(() => {
+    const pick = PLACE_REGISTRY[Math.floor(Math.random() * PLACE_REGISTRY.length)];
+    handleStartPlace(pick);
+    void handleEnterPlace(pick, 'detective');
+  }, [handleEnterPlace, handleStartPlace]);
+
   const handleRefreshActive = useCallback(async () => {
     if (!selectedPlace) return;
     setIsRefreshing(true);
@@ -66,16 +90,16 @@ export function App() {
     if (!selectedPlace) return;
     const idx = PLACE_REGISTRY.findIndex((p) => p.id === selectedPlace.id);
     const next = PLACE_REGISTRY[(idx + 1) % PLACE_REGISTRY.length];
-    handleEnterPlace(next);
-  }, [selectedPlace, handleEnterPlace]);
+    void handleEnterPlace(next, gameMode);
+  }, [selectedPlace, gameMode, handleEnterPlace]);
 
   const handleSurpriseMe = useCallback(() => {
     const candidates = selectedPlace
       ? PLACE_REGISTRY.filter((p) => p.id !== selectedPlace.id)
       : PLACE_REGISTRY;
     const choice = candidates[Math.floor(Math.random() * candidates.length)];
-    handleEnterPlace(choice);
-  }, [selectedPlace, handleEnterPlace]);
+    void handleEnterPlace(choice, gameMode);
+  }, [selectedPlace, gameMode, handleEnterPlace]);
 
   const handleToggleAudio = useCallback(async () => {
     const next = await ambientAudio.setEnabled(!audioEnabled);
@@ -108,7 +132,9 @@ export function App() {
           audioEnabled={audioEnabled}
           onToggleAudio={handleToggleAudio}
           onStartPlace={handleStartPlace}
-          onEnterPlace={handleEnterPlace}
+          onEnterPlace={(p) => void handleEnterPlace(p, 'atlas')}
+          onPlayStormChase={handlePlayStormChase}
+          onPlayDetective={handlePlayDetective}
         />
       </div>
 
@@ -123,6 +149,9 @@ export function App() {
           <PlaceCapsuleView
             place={selectedPlace}
             liveWeather={activeWeather}
+            gameMode={gameMode}
+            onChangeGameMode={setGameMode}
+            onSelectPlaceById={handleSelectPlaceById}
             isActive={inCapsule}
             isRefreshing={isRefreshing}
             onRefreshWeather={handleRefreshActive}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Cloud, Compass, Shuffle, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Cloud, Compass, Eye, Shuffle, X, Zap } from 'lucide-react';
 import * as THREE from 'three';
 import { PlaceCapsule, PlaceId, ResolvedWeatherState } from '../../types/ort';
 import { formatCoordinates } from '../../data/placeRegistry';
@@ -17,6 +17,8 @@ import { ambientAudio } from '../../services/ambientAudioEngine';
 import { GlobeCanvas, type SpatialFrameData } from './GlobeCanvas';
 import { PLANET_BY_ID, PLANET_CATALOG, PlanetId } from './PlanetRenderer';
 import { SolarMinimap } from './SolarMinimap';
+import type { SolarNavMode } from './solarFlightEngine';
+import type { PlanetaryLandmark } from './SolarExplorationLayers';
 
 interface GlobeViewProps {
   places: PlaceCapsule[];
@@ -26,6 +28,8 @@ interface GlobeViewProps {
   onToggleAudio: () => void;
   onStartPlace: (place: PlaceCapsule) => void;
   onEnterPlace: (place: PlaceCapsule) => void;
+  onPlayStormChase: () => void;
+  onPlayDetective: () => void;
 }
 
 interface UnmappedToast {
@@ -50,22 +54,13 @@ const PLANET_CODES: Record<PlanetId, string> = {
 const RIBBON_TICKS = Array.from({ length: 13 }, (_, i) => -90 + i * 15);
 const RIBBON_PX_PER_DEG = 1.75; // ±85° fits comfortably inside 336px ribbon
 
-// Neutral observer's in-orbit transmissions, keyed loosely to the live day/night
-// hemisphere and time so the day feels like it's actually passing.
-const DAY_TRANSMISSIONS = [
-  'Reentry window holds. Watching the cloud field drift east of the track.',
-  'Convection over the equator is quieting. Good sign for the pass.',
-  'Holding orbit. The sky says wait one more window.',
-  'Terminator is sharp tonight. Cities flicker under a thin cloud deck.',
-  'High-latitude cell is spinning up. We keep an eye on it.',
-  'Backside is calm. One more sweep before I decide.',
-];
-
-function orbitCounter(date: Date): { day: string; orbit: string } {
-  const minutesToday = date.getUTCHours() * 60 + date.getUTCMinutes();
-  const orbitInDay = 1 + Math.floor(minutesToday / 92);
-  const orbit = Math.min(orbitInDay, 16);
-  return { day: 'MISSION DAY 03', orbit: `ORBIT ${String(orbit).padStart(2, '0')}` };
+function formatUtcDateTime(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const mm = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d} ${hh}:${mm} UTC`;
 }
 
 // 1 AU ≈ 8.32 light-minutes; convert an AU distance into a readable light-time.
@@ -83,12 +78,21 @@ export function GlobeView({
   onToggleAudio,
   onStartPlace,
   onEnterPlace,
+  onPlayStormChase,
+  onPlayDetective,
 }: GlobeViewProps) {
   const [hoveredPlaceId, setHoveredPlaceId] = useState<PlaceId | null>(null);
   const [focusPlaceId, setFocusPlaceId] = useState<PlaceId | null>(null);
   const [transitionTargetId, setTransitionTargetId] = useState<PlaceId | null>(null);
   const [activePlanet, setActivePlanet] = useState<PlanetId>('EARTH');
   const [instantJumpSeq, setInstantJumpSeq] = useState(0);
+  const [freeFlightToggleSeq, setFreeFlightToggleSeq] = useState(0);
+  const [captureOrbitSeq, setCaptureOrbitSeq] = useState(0);
+  const [navMode, setNavMode] = useState<SolarNavMode>('orbit');
+  const [selectedLandmark, setSelectedLandmark] = useState<PlanetaryLandmark | null>(null);
+  const [nodesOpen, setNodesOpen] = useState(false);
+  const [distanceMetric, setDistanceMetric] = useState<'r' | 'a'>('r');
+  const [solarDossierOpen, setSolarDossierOpen] = useState(false);
   const [isWarping, setIsWarping] = useState(false);
   const [hoveredPlanet, setHoveredPlanet] = useState<{ name: string; au: number } | null>(null);
   const [hoveredSkyId, setHoveredSkyId] = useState<PlanetId | null>(null);
@@ -112,8 +116,19 @@ export function GlobeView({
   const ribbonPipRefs = useRef<Partial<Record<PlanetId, HTMLButtonElement | null>>>({});
   const ribbonCodeRefs = useRef<Partial<Record<PlanetId, HTMLSpanElement | null>>>({});
   const ribbonSunRef = useRef<HTMLDivElement | null>(null);
+  const flightHudSpeedRef = useRef<HTMLSpanElement | null>(null);
+  const flightHudDistRef = useRef<HTMLSpanElement | null>(null);
+  const flightHudEtaRef = useRef<HTMLSpanElement | null>(null);
+  const flightHudThrottleRef = useRef<HTMLSpanElement | null>(null);
+  const flightHudProgressRef = useRef<HTMLDivElement | null>(null);
+  const flightHudNearestRef = useRef<HTMLSpanElement | null>(null);
   const hoveredSkyIdRef = useRef<PlanetId | null>(null);
   const hoveredTelemetryNameRef = useRef<string | null>(null);
+  const nodesOpenRef = useRef(nodesOpen);
+
+  useEffect(() => {
+    nodesOpenRef.current = nodesOpen;
+  }, [nodesOpen]);
 
   useEffect(() => {
     hoveredSkyIdRef.current = hoveredSkyId;
@@ -190,6 +205,30 @@ export function GlobeView({
         setPlayerPositionAu(data.playerPositionAu);
       }
 
+      // 0. Zero-rerender Flight / Free-Flight Telemetry HUD updates
+      if (flightHudSpeedRef.current) {
+        flightHudSpeedRef.current.textContent = data.speedText;
+      }
+      if (flightHudDistRef.current) {
+        flightHudDistRef.current.textContent =
+          data.navMode === 'cruise'
+            ? `${data.distanceRemainingAu.toFixed(data.distanceRemainingAu >= 10 ? 1 : 2)} AU`
+            : data.nearestBodyDistText;
+      }
+      if (flightHudEtaRef.current) {
+        flightHudEtaRef.current.textContent =
+          data.navMode === 'cruise' ? `ETA ${data.etaSeconds.toFixed(1)}s` : '6-DOF';
+      }
+      if (flightHudThrottleRef.current) {
+        flightHudThrottleRef.current.textContent = `${data.throttleMultiplier.toFixed(1)}×`;
+      }
+      if (flightHudProgressRef.current) {
+        flightHudProgressRef.current.style.width = `${Math.round(data.progress * 100)}%`;
+      }
+      if (flightHudNearestRef.current) {
+        flightHudNearestRef.current.textContent = `${data.nearestBodyId}`;
+      }
+
       // 1. Update top-center ecliptic bearing ribbon Sun pip
       if (ribbonSunRef.current) {
         const sunDeg = data.sunBearingDeltaDeg;
@@ -198,11 +237,18 @@ export function GlobeView({
         ribbonSunRef.current.style.transform = `translate3d(${(sunDeg * RIBBON_PX_PER_DEG).toFixed(1)}px, 0, 0)`;
       }
 
-      // 2. Greedy anti-overlap label placement for visible sky markers
+      // 2. Greedy anti-overlap label placement for visible sky markers outside HUD safe zones
+      const inHudZone = (x: number, y: number) =>
+        x > data.width - 275 ||
+        (x < 190 && y < 95) ||
+        (nodesOpenRef.current
+          ? x < 340 && y > data.height - 320
+          : x < 190 && y > data.height - 80);
+
       const visibleCandidates = data.planets
         .filter((p) => {
           const isTransitTarget = data.isTraveling && data.travelTargetId === p.id;
-          return (p.id !== data.activePlanet || isTransitTarget) && p.inViewport && !p.occluded;
+          return (p.id !== data.activePlanet || isTransitTarget) && p.inViewport && !p.occluded && !inHudZone(p.sx, p.sy);
         })
         .sort((a, b) => a.sy - b.sy);
 
@@ -297,7 +343,7 @@ export function GlobeView({
         const distEl = skyDistRefs.current[p.id];
         const leader = skyLeaderRefs.current[p.id];
 
-        const showSky = (isTransitTarget || !isCurrent) && p.inViewport && !p.occluded;
+        const showSky = (isTransitTarget || !isCurrent) && p.inViewport && !p.occluded && !inHudZone(p.sx, p.sy);
         if (marker) {
           marker.style.opacity = showSky ? (isHov ? '1' : '0.68') : '0';
           marker.style.pointerEvents = showSky ? 'auto' : 'none';
@@ -365,25 +411,22 @@ export function GlobeView({
   }, [isWarping]);
 
   const subsolar = useMemo(() => computeSubsolarPoint(utcNow), [utcNow]);
-  const missionClock = useMemo(() => orbitCounter(utcNow), [utcNow]);
-  const transmission = useMemo(
-    () => DAY_TRANSMISSIONS[Math.floor(utcNow.getUTCHours() / 4) % DAY_TRANSMISSIONS.length],
-    [utcNow]
-  );
 
-  // Live 3D heliocentric distances from activePlanet to every catalog body
-  const liveDistancesAu = useMemo(() => {
+  // Live 3D heliocentric distances from activePlanet to every catalog body + live r from Sun
+  const { liveDistancesAu, liveHelioRadiiAu } = useMemo(() => {
     const positions = currentPlanetPositions(utcNow);
     const active = positions.find((p) => p.id === activePlanet);
-    const map = {} as Record<PlanetId, number>;
+    const distMap = {} as Record<PlanetId, number>;
+    const radiiMap = {} as Record<PlanetId, number>;
     positions.forEach((p) => {
+      radiiMap[p.id] = Math.hypot(p.x, p.y, p.z);
       if (!active) {
-        map[p.id] = PLANET_BY_ID[p.id].earthDistAu;
+        distMap[p.id] = PLANET_BY_ID[p.id].earthDistAu;
       } else {
-        map[p.id] = Math.hypot(p.x - active.x, p.y - active.y, p.z - active.z);
+        distMap[p.id] = Math.hypot(p.x - active.x, p.y - active.y, p.z - active.z);
       }
     });
-    return map;
+    return { liveDistancesAu: distMap, liveHelioRadiiAu: radiiMap };
   }, [utcNow, activePlanet]);
 
   const toastWeather = useMemo(() => {
@@ -397,6 +440,7 @@ export function GlobeView({
     onStartPlace(place);
     setToast(null);
     setHoveredPlaceId(null);
+    setNodesOpen(false);
     setTransitionTargetId(place.id);
   };
 
@@ -406,9 +450,7 @@ export function GlobeView({
     handleSelectPlace(choice);
   };
 
-  const utcStr = `${String(utcNow.getUTCHours()).padStart(2, '0')}:${String(
-    utcNow.getUTCMinutes()
-  ).padStart(2, '0')} UTC`;
+  const utcStr = formatUtcDateTime(utcNow);
 
   return (
     <div className="relative w-full h-full bg-[#05080d] select-none overflow-hidden">
@@ -421,7 +463,16 @@ export function GlobeView({
         activePlanet={activePlanet}
         warping={isWarping}
         instantJumpSeq={instantJumpSeq}
+        freeFlightToggleSeq={freeFlightToggleSeq}
+        captureOrbitSeq={captureOrbitSeq}
         onWarpStateChange={setIsWarping}
+        onNavModeChange={(mode) => {
+          setNavMode(mode);
+          if (mode !== 'orbit') setSelectedLandmark(null);
+        }}
+        onCaptureOrbitTarget={(targetId) => setActivePlanet(targetId)}
+        onSelectLandmark={setSelectedLandmark}
+        selectedLandmarkId={selectedLandmark?.id ?? null}
         onSpatialFrameRef={onSpatialFrameRef}
         onFlightSpeedRef={onFlightSpeedRef}
         hoveredPlaceId={hoveredPlaceId}
@@ -587,16 +638,7 @@ export function GlobeView({
         </div>
       )}
 
-      {/* Subtle light-jump edge shimmer (keeps sky, Sun, planets & reticles clear while rotating) */}
-      <div
-        className={`pointer-events-none absolute inset-0 transition-opacity duration-300 ${
-          isWarping ? 'opacity-15' : 'opacity-0'
-        }`}
-        style={{
-          background:
-            'radial-gradient(circle at center, rgba(16,28,44,0.0) 35%, rgba(190,220,248,0.22) 82%, rgba(5,8,13,0.45) 100%)',
-        }}
-      />
+      {/* Zero-blur clear view during solar cruise & free flight (no muddy white overlay) */}
 
       {/* Smooth atmospheric fade into selected Place Capsule */}
       <div
@@ -614,92 +656,199 @@ export function GlobeView({
         }}
       />
 
-      {/* Top-Left Title Block */}
+      {/* Top-Left Minimal NAUT Wordmark with Subtle Monochrome Saturn Emblem */}
       <header
-        className={`absolute top-6 left-6 sm:top-8 sm:left-9 transition-opacity duration-500 ${
+        className={`absolute top-6 left-6 sm:top-8 sm:left-9 pointer-events-none transition-opacity duration-500 ${
           transitionTargetId ? 'opacity-0' : 'opacity-100'
         }`}
       >
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-[30px] sm:text-[36px] font-medium tracking-[0.16em] text-[#f4f1ea] leading-none">
+        <div className="relative inline-flex items-center">
+          {/* Subtle B&W Saturn mark gently rotating behind NAUT */}
+          <svg
+            width="102"
+            height="64"
+            viewBox="0 0 120 72"
+            fill="none"
+            aria-hidden="true"
+            className="pointer-events-none absolute -left-4 -top-3.5 z-0 opacity-[0.26] animate-naut-saturn"
+          >
+            <defs>
+              <linearGradient id="nautSaturnLit" x1="0%" y1="40%" x2="88%" y2="55%">
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="36%" stopColor="#b0b0b0" />
+                <stop offset="56%" stopColor="#262626" />
+                <stop offset="68%" stopColor="#020408" />
+                <stop offset="100%" stopColor="#020408" />
+              </linearGradient>
+              <clipPath id="nautRingBack">
+                <rect x="0" y="0" width="120" height="36" />
+              </clipPath>
+              <clipPath id="nautRingFront">
+                <rect x="0" y="36" width="120" height="36" />
+              </clipPath>
+            </defs>
+
+            {/* Back half of rings (outer A ring, Cassini gap, inner B ring) */}
+            <g clipPath="url(#nautRingBack)">
+              <ellipse cx="60" cy="36" rx="50" ry="12.5" stroke="#d8d8d8" strokeWidth="3.2" opacity="0.72" />
+              <ellipse cx="60" cy="36" rx="40.5" ry="10.1" stroke="#f2f2f2" strokeWidth="4.6" opacity="0.88" />
+              {/* Subtle planetary umbra shadow cast across back-right ring arc */}
+              <path d="M58 21 L116 20 L116 36 L60 36 Z" fill="#020408" opacity="0.92" />
+            </g>
+
+            {/* Oblate Saturn sphere with sunlit left crescent & dark night hemisphere */}
+            <ellipse cx="60" cy="36" rx="22" ry="20" fill="url(#nautSaturnLit)" />
+
+            {/* Front half of rings crossing over the sphere */}
+            <g clipPath="url(#nautRingFront)">
+              <ellipse cx="60" cy="36" rx="50" ry="12.5" stroke="#d8d8d8" strokeWidth="3.2" opacity="0.78" />
+              <ellipse cx="60" cy="36" rx="40.5" ry="10.1" stroke="#f5f5f5" strokeWidth="4.6" opacity="0.92" />
+            </g>
+          </svg>
+
+          <h1 className="relative z-10 text-[30px] sm:text-[36px] font-medium tracking-[0.18em] text-[#f4f1ea] leading-none drop-shadow-[0_1px_8px_rgba(2,4,8,0.85)]">
             NAUT
           </h1>
-          <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.22em] text-[#8dc2b5] uppercase">
-            A Living Weather Atlas · v0.8.0
-          </span>
         </div>
-        <p className="mt-2.5 max-w-[345px] text-[12.5px] leading-relaxed text-[#c2bdb3]/90 font-light">
-          Real-world terrain, vernacular shelter, and live regional meteorology. Select a beacon to step inside.
-        </p>
       </header>
 
-      {/* Bottom-Left Curated Launch Nodes Optical Dock */}
+      {/* Bottom-Left Collapsible Earth Place Capsules Toggle Menu (starts small) */}
       <aside
         className={`absolute bottom-6 left-6 sm:bottom-8 sm:left-9 transition-opacity duration-500 ${
           transitionTargetId ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
-        <div className="ort-glass rounded-xl p-1.5 w-[285px] sm:w-[318px]">
-          <div className="px-2.5 pt-1.5 pb-1.5 flex items-center justify-between text-[9.5px] font-mono tracking-[0.18em] text-[#b9b4aa]/80 uppercase">
-            <span>Documented Nodes</span>
-            <span className="text-[#8dc2b5]">04 Live</span>
-          </div>
-          <div className="divide-y divide-[#f2ede2]/[0.06]">
-            {places.map((p) => {
-              const w = weatherMap[p.id];
-              const isNodeActive = hoveredPlaceId === p.id || focusPlaceId === p.id;
-              const isDay = w?.isDayFlag ?? true;
-              const localClock = w?.localTimeFormatted ?? formatLocalTime(utcNow, p.identity.timezone);
-              return (
+        {!nodesOpen ? (
+          <button
+            type="button"
+            onClick={() => setNodesOpen(true)}
+            aria-expanded="false"
+            aria-label="Open Earth place capsules menu"
+            className="ort-glass-subtle hover:border-[#8dc2b5]/50 transition-colors rounded-full px-3 py-1.5 flex items-center gap-2 text-[10px] font-mono tracking-[0.14em] uppercase text-[#e8e3d9]"
+          >
+            <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#8dc2b5]" />
+            <span>Earth Nodes</span>
+            <span className="text-[#8dc2b5] tabular-nums">{String(places.length).padStart(2, '0')}</span>
+            <ChevronUp className="w-3 h-3 text-[#b9b4aa]" />
+          </button>
+        ) : (
+          <div className="ort-glass rounded-xl p-1.5 w-[285px] sm:w-[318px] animate-ort-fade">
+            <div className="px-2.5 pt-1.5 pb-1.5 flex items-center justify-between text-[9.5px] font-mono tracking-[0.16em] text-[#b9b4aa]/80 uppercase">
+              <span>Documented Nodes</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[#8dc2b5]">{String(places.length).padStart(2, '0')} Live</span>
                 <button
-                  key={p.id}
                   type="button"
-                  onMouseEnter={() => {
-                    setFocusPlaceId(p.id);
-                    setHoveredPlaceId(p.id);
-                  }}
-                  onMouseLeave={() => {
-                    setFocusPlaceId(null);
-                    setHoveredPlaceId(null);
-                  }}
-                  onClick={() => handleSelectPlace(p)}
-                  className={`w-full px-2.5 py-2 flex items-center justify-between text-left rounded-lg transition-colors ${
-                    isNodeActive ? 'bg-[#f2ede2]/[0.09]' : 'hover:bg-[#f2ede2]/[0.05]'
-                  }`}
+                  onClick={handleSurpriseMe}
+                  title="Jump to a random curated location"
+                  className="flex items-center gap-1 rounded border border-[#f2ede2]/15 hover:border-[#8dc2b5]/50 px-1.5 py-[1px] text-[8.5px] text-[#e8e3d9] hover:text-[#a9d5cb] transition-colors"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="font-mono text-[10px] text-[#8dc2b5] shrink-0">
-                      {p.indexLabel}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-[12.5px] font-medium text-[#f4f1ea] truncate flex items-center gap-1.5">
-                        {p.identity.shortName}
-                        <span
-                          className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: isDay ? '#ecc57c' : '#7db3a7' }}
-                          title={isDay ? 'Daylight' : 'Night'}
-                        />
-                      </div>
-                      <div className="text-[10px] text-[#b9b4aa]/85 font-mono truncate">
-                        {p.weatherConnector.modelShortTag} · {localClock} · {w ? w.conditionLabel : 'Resolving…'}
+                  <Shuffle className="w-2.5 h-2.5 text-[#8dc2b5]" />
+                  <span>Random</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNodesOpen(false)}
+                  aria-label="Collapse Earth place capsules menu"
+                  title="Collapse menu"
+                  className="rounded p-0.5 hover:bg-white/10 text-[#b9b4aa] hover:text-[#f4f1ea] transition-colors"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="divide-y divide-[#f2ede2]/[0.06]">
+              {places.map((p) => {
+                const w = weatherMap[p.id];
+                const isNodeActive = hoveredPlaceId === p.id || focusPlaceId === p.id;
+                const isDay = w?.isDayFlag ?? true;
+                const localClock = w?.localTimeFormatted ?? formatLocalTime(utcNow, p.identity.timezone);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onMouseEnter={() => {
+                      setFocusPlaceId(p.id);
+                      setHoveredPlaceId(p.id);
+                    }}
+                    onMouseLeave={() => {
+                      setFocusPlaceId(null);
+                      setHoveredPlaceId(null);
+                    }}
+                    onClick={() => handleSelectPlace(p)}
+                    className={`w-full px-2.5 py-2 flex items-center justify-between text-left rounded-lg transition-colors ${
+                      isNodeActive ? 'bg-[#f2ede2]/[0.09]' : 'hover:bg-[#f2ede2]/[0.05]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="font-mono text-[10px] text-[#8dc2b5] shrink-0">
+                        {p.indexLabel}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-medium text-[#f4f1ea] truncate flex items-center gap-1.5">
+                          {p.identity.shortName}
+                          <span
+                            className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: isDay ? '#ecc57c' : '#7db3a7' }}
+                            title={isDay ? 'Daylight' : 'Night'}
+                          />
+                        </div>
+                        <div className="text-[10px] text-[#b9b4aa]/85 font-mono truncate">
+                          {p.weatherConnector.modelShortTag} · {localClock} · {w ? w.conditionLabel : 'Resolving…'}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0 pl-2">
-                    <span className="font-mono text-[12.5px] text-[#f4f1ea] tabular-nums">
-                      {w ? `${Math.round(w.temperatureC)}°` : '—'}
-                    </span>
-                    <ArrowRight
-                      className={`w-3.5 h-3.5 transition-transform ${
-                        isNodeActive ? 'translate-x-0.5 text-[#8dc2b5]' : 'text-[#b9b4aa]/35'
-                      }`}
-                    />
-                  </div>
-                </button>
-              );
-            })}
+                    <div className="flex items-center gap-2 shrink-0 pl-2">
+                      <span className="font-mono text-[12.5px] text-[#f4f1ea] tabular-nums">
+                        {w ? `${Math.round(w.temperatureC)}°` : '—'}
+                      </span>
+                      <ArrowRight
+                        className={`w-3.5 h-3.5 transition-transform ${
+                          isNodeActive ? 'translate-x-0.5 text-[#8dc2b5]' : 'text-[#b9b4aa]/35'
+                        }`}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {/* Secondary modes neatly tucked inside expanded menu */}
+            <div className="mt-1.5 pt-1.5 px-1.5 pb-1 border-t border-[#f2ede2]/[0.08] flex items-center justify-between gap-1">
+              <button
+                type="button"
+                onClick={onPlayStormChase}
+                className="flex-1 rounded-md border border-[#f2ede2]/10 hover:border-[#ffb14d]/50 py-1 px-1.5 flex items-center justify-center gap-1 font-mono text-[8.5px] tracking-[0.08em] uppercase text-[#ffd58a]/90 transition-colors"
+              >
+                <Zap className="w-2.5 h-2.5" />
+                <span>Storm</span>
+              </button>
+              <button
+                type="button"
+                onClick={onPlayDetective}
+                className="flex-1 rounded-md border border-[#f2ede2]/10 hover:border-[#8dc2b5]/50 py-1 px-1.5 flex items-center justify-center gap-1 font-mono text-[8.5px] tracking-[0.08em] uppercase text-[#a9d5cb]/90 transition-colors"
+              >
+                <Eye className="w-2.5 h-2.5" />
+                <span>Detective</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setToast(null);
+                  setSelectedLandmark(null);
+                  setFreeFlightToggleSeq((s) => s + 1);
+                }}
+                className={`flex-1 rounded-md border py-1 px-1.5 flex items-center justify-center gap-1 font-mono text-[8.5px] tracking-[0.08em] uppercase transition-colors ${
+                  navMode === 'free'
+                    ? 'border-[#8dc2b5]/70 bg-[#162b2a]/70 text-[#a9d5cb]'
+                    : 'border-[#f2ede2]/10 hover:border-[#8dc2b5]/50 text-[#e8e3d9]/90'
+                }`}
+              >
+                <Compass className="w-2.5 h-2.5" />
+                <span>{navMode === 'free' ? 'Exit Fly' : 'Free Fly'}</span>
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </aside>
 
       {/* Right Column: Telemetry + Solar Map + Surprise Me & Subsolar (non-overlapping flex stack) */}
@@ -709,22 +858,36 @@ export function GlobeView({
         }`}
         aria-hidden={Boolean(transitionTargetId)}
       >
-        {/* Top: 1979 Flight-Recorder Planetary Telemetry */}
-        <aside className="pointer-events-auto w-[210px] sm:w-[232px] min-h-0 overflow-y-auto ort-no-scrollbar">
+        {/* Top: Scientific Heliocentric Telemetry (Planets vs Dwarf Planet, r vs a) */}
+        <aside className="pointer-events-auto w-[224px] sm:w-[248px] min-h-0 overflow-y-auto ort-no-scrollbar">
           <div className="ort-glass rounded-xl px-3 py-2.5">
-            <div className="flex items-center justify-between text-[9.5px] font-mono tracking-[0.18em] text-[#ffb14d]/70 uppercase">
-              <span>System Telemetry</span>
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#ffb14d]/80 animate-pulse" />
-                <span>All</span>
-              </span>
+            <div className="flex items-center justify-between gap-2 text-[9px] font-mono tracking-[0.16em] text-[#ffb14d]/75 uppercase">
+              <span>Ephemeris · ECLIPJ2000</span>
+              <button
+                type="button"
+                onClick={() => setDistanceMetric((m) => (m === 'r' ? 'a' : 'r'))}
+                title="Toggle between live Sun distance (r) and mean semi-major axis (a)"
+                className="rounded border border-[#8dc2b5]/35 bg-[#8dc2b5]/10 px-1.5 py-[1px] text-[8px] text-[#a9d5cb] hover:bg-[#8dc2b5]/20 transition-colors"
+              >
+                {distanceMetric === 'r' ? 'r LIVE' : 'a MEAN'}
+              </button>
             </div>
 
-            <div className="mt-2 space-y-0.5">
-              {PLANET_CATALOG.map((row) => {
+            <div className="mt-1.5 mb-0.5 flex items-center justify-between font-mono text-[7.5px] tracking-[0.14em] text-[#b9b4aa]/60 uppercase">
+              <span>Planets (8)</span>
+              <span>{distanceMetric === 'r' ? 'Current Sun dist' : 'Semi-major axis'}</span>
+            </div>
+
+            <div className="space-y-0.5">
+              {PLANET_CATALOG.filter((row) => row.bodyClass === 'planet').map((row) => {
                 const isCurrent = activePlanet === row.id;
                 const isHov = hoveredPlanet?.name === row.name;
                 const distFromCurrent = liveDistancesAu[row.id] ?? row.earthDistAu;
+                const helioR = liveHelioRadiiAu[row.id] ?? row.semiMajorAxisAu;
+                const shownDist =
+                  distanceMetric === 'r'
+                    ? `${helioR.toFixed(2)} AU`
+                    : `${row.semiMajorAxisAu.toFixed(2)} AU`;
                 return (
                   <button
                     key={row.id}
@@ -732,7 +895,7 @@ export function GlobeView({
                     onMouseEnter={() => setHoveredPlanet({ name: row.name, au: distFromCurrent })}
                     onMouseLeave={() => setHoveredPlanet(null)}
                     onClick={() => handleTeleportPlanet(row.id)}
-                    className={`w-full flex items-center gap-2.5 rounded px-1.5 py-[3px] -mx-0.5 text-left transition-colors cursor-pointer ${
+                    className={`w-full flex items-center gap-2 rounded px-1.5 py-[3px] -mx-0.5 text-left transition-colors cursor-pointer ${
                       isCurrent
                         ? 'bg-[#8dc2b5]/15 border border-[#8dc2b5]/35'
                         : isHov
@@ -744,33 +907,91 @@ export function GlobeView({
                       className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
                       style={{ backgroundColor: row.color, opacity: isCurrent || isHov ? 1 : 0.82 }}
                     />
-                    <span className={`font-mono text-[9.5px] tracking-[0.14em] ${isCurrent ? 'text-[#f4f1ea]' : 'text-[#f4e7cd]/85'}`}>
+                    <span className={`font-mono text-[9.5px] tracking-[0.12em] ${isCurrent ? 'text-[#f4f1ea]' : 'text-[#f4e7cd]/85'}`}>
                       {row.name}
                     </span>
-                    <span className={`ml-auto font-mono text-[8.5px] tracking-[0.08em] tabular-nums ${isCurrent ? 'text-[#8dc2b5]' : 'text-[#ffb14d]/65'}`}>
+                    <span className={`ml-auto font-mono text-[8.5px] tracking-[0.06em] tabular-nums ${isCurrent ? 'text-[#8dc2b5]' : 'text-[#ffb14d]/70'}`}>
                       {isCurrent
                         ? isWarping
                           ? 'SNAP NOW'
-                          : 'IN ORBIT'
+                          : `ORBIT · ${shownDist}`
                         : isHov && distFromCurrent > 0
                           ? `GO · ${lightTime(distFromCurrent)}`
-                          : row.stat}
+                          : `${distanceMetric} ${shownDist}`}
                     </span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="mt-2 pt-1.5 border-t border-[#f2ede2]/[0.08] flex items-center justify-between font-mono text-[8.5px] tracking-[0.1em] text-[#ffb14d]/50 tabular-nums">
-              <span>SUN {formatCoordinates(subsolar.lat, subsolar.lon)}</span>
-              <span>{utcStr}</span>
+            <div className="mt-1.5 pt-1.5 border-t border-[#f2ede2]/[0.08]">
+              <div className="mb-0.5 font-mono text-[7.5px] tracking-[0.14em] text-[#b9b4aa]/55 uppercase">
+                Dwarf Planet
+              </div>
+              {PLANET_CATALOG.filter((row) => row.bodyClass === 'dwarf').map((row) => {
+                const isCurrent = activePlanet === row.id;
+                const isHov = hoveredPlanet?.name === row.name;
+                const distFromCurrent = liveDistancesAu[row.id] ?? row.earthDistAu;
+                const helioR = liveHelioRadiiAu[row.id] ?? row.semiMajorAxisAu;
+                const shownDist =
+                  distanceMetric === 'r'
+                    ? `${helioR.toFixed(2)} AU`
+                    : `${row.semiMajorAxisAu.toFixed(2)} AU`;
+                return (
+                  <button
+                    key={row.id}
+                    type="button"
+                    onMouseEnter={() => setHoveredPlanet({ name: row.name, au: distFromCurrent })}
+                    onMouseLeave={() => setHoveredPlanet(null)}
+                    onClick={() => handleTeleportPlanet(row.id)}
+                    className={`w-full flex items-center gap-2 rounded px-1.5 py-[3px] -mx-0.5 text-left transition-colors cursor-pointer ${
+                      isCurrent
+                        ? 'bg-[#8dc2b5]/15 border border-[#8dc2b5]/35'
+                        : isHov
+                          ? 'bg-[#f2ede2]/[0.08] border border-transparent'
+                          : 'border border-transparent hover:bg-[#f2ede2]/[0.05]'
+                    }`}
+                  >
+                    <span
+                      className="inline-block w-1.5 h-1.5 rotate-45 shrink-0"
+                      style={{ backgroundColor: row.color, opacity: isCurrent || isHov ? 1 : 0.82 }}
+                    />
+                    <span className={`font-mono text-[9.5px] tracking-[0.12em] ${isCurrent ? 'text-[#f4f1ea]' : 'text-[#c9c3b8]/85'}`}>
+                      {row.name}
+                    </span>
+                    <span className={`ml-auto font-mono text-[8.5px] tracking-[0.06em] tabular-nums ${isCurrent ? 'text-[#8dc2b5]' : 'text-[#b9b4aa]/75'}`}>
+                      {isCurrent
+                        ? isWarping
+                          ? 'SNAP NOW'
+                          : `ORBIT · ${shownDist}`
+                        : isHov && distFromCurrent > 0
+                          ? `GO · ${lightTime(distFromCurrent)}`
+                          : `${distanceMetric} ${shownDist}`}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="mt-1.5 pt-1.5 border-t border-[#f2ede2]/[0.08] font-mono text-[8.5px] tracking-[0.12em] text-[#8dc2b5]/70 tabular-nums">
-              <div className="flex items-center justify-between">
-                <span>{missionClock.orbit}</span>
-                <span>{missionClock.day}</span>
+            <div className="mt-2 pt-1.5 border-t border-[#f2ede2]/[0.08] space-y-1 font-mono text-[8px] tracking-[0.08em] text-[#b9b4aa]/75">
+              <div className="flex items-center justify-between gap-2">
+                <span>FRAME: ECLIPJ2000</span>
+                <button
+                  type="button"
+                  onClick={() => setSolarDossierOpen(true)}
+                  className="text-[#8dc2b5] hover:text-[#f4f1ea] underline underline-offset-2 transition-colors"
+                >
+                  Dossier
+                </button>
               </div>
+              <div
+                className="flex items-center justify-between gap-2 pt-1 border-t border-[#f2ede2]/[0.06] tabular-nums"
+                title="Location on Earth where the Sun is directly overhead (latitude = solar declination, longitude = local solar noon)"
+              >
+                <span className="text-[#a9d5cb]/85">SUBSOLAR · EA</span>
+                <span className="text-[#f4f1ea]/85">{formatCoordinates(subsolar.lat, subsolar.lon)}</span>
+              </div>
+              <div className="text-right text-[7.5px] text-[#b9b4aa]/65 tabular-nums">{utcStr}</div>
             </div>
           </div>
         </aside>
@@ -787,87 +1008,182 @@ export function GlobeView({
             onSelectPlanet={handleTeleportPlanet}
           />
         </div>
-
-        {/* Bottom: Surprise Me & Subsolar Telemetry */}
-        <div className="pointer-events-auto shrink-0 flex flex-col items-end gap-2">
-          <button
-            type="button"
-            onClick={handleSurpriseMe}
-            className="ort-glass hover:border-[#8dc2b5]/55 transition-all rounded-full px-3.5 py-1.5 flex items-center gap-2 text-[12px] tracking-wide text-[#f4f1ea]"
-          >
-            <Shuffle className="w-3.5 h-3.5 text-[#8dc2b5]" />
-            <span>Surprise Me</span>
-          </button>
-          <div className="ort-glass-subtle rounded-full px-3 py-1 flex items-center gap-2 font-mono text-[9.5px] tracking-[0.12em] text-[#c2bdb3]/85 tabular-nums">
-            <Compass className="w-3 h-3 text-[#8dc2b5]" />
-            <span>SUBSOLAR {formatCoordinates(subsolar.lat, subsolar.lon)}</span>
-            <span className="opacity-35">·</span>
-            <span>{utcStr}</span>
-          </div>
-        </div>
       </div>
 
-      {/* Bottom-Center Observer Transmission + Live Weather Pill OR Planetary Readout */}
+      {/* Planetary Atmosphere Landmark Meteorology Card */}
+      {selectedLandmark && navMode === 'orbit' && !transitionTargetId && (
+        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-30 animate-ort-fade max-w-[340px] w-[calc(100%-2rem)]">
+          <div className="ort-glass rounded-xl p-3.5 border-[#ffd58a]/35 space-y-1.5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#ffd58a]">
+                  {selectedLandmark.bodyId} · {selectedLandmark.phenomenon}
+                </div>
+                <div className="text-[14px] font-medium text-[#f4f1ea] mt-0.5">
+                  {selectedLandmark.name}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedLandmark(null)}
+                className="text-[#b9b4aa] hover:text-white p-0.5"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center gap-3 font-mono text-[10px] text-[#8dc2b5]">
+              <span>WIND {selectedLandmark.windKmh}</span>
+              <span className="opacity-35">·</span>
+              <span>{selectedLandmark.tempC}</span>
+            </div>
+            <p className="text-[11px] leading-snug text-[#d4cec3]">
+              {selectedLandmark.note}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-Center Flight Telemetry HUD (Cruise & Free Flight) OR Observer / Planetary Readout */}
       <div
         className={`absolute bottom-6 left-1/2 -translate-x-1/2 max-w-[680px] w-[calc(100%-3rem)] transition-opacity duration-500 flex flex-col items-center gap-2 ${
           transitionTargetId ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
-        {activePlanet === 'EARTH' ? (
-          <>
-            <button
-              type="button"
-              onClick={() => setShowWeatherLayer((v) => !v)}
-              aria-pressed={showWeatherLayer}
-              title="Toggle live global cloud & precipitation layer"
-              className={`ort-glass-subtle hover:border-[#8dc2b5]/45 transition-colors rounded-full px-3.5 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase ${
-                showWeatherLayer ? 'text-[#d9f0ea]' : 'text-[#b9b4aa]/65'
-              }`}
-            >
-              <Cloud className={`w-3 h-3 ${showWeatherLayer ? 'text-[#8dc2b5]' : 'text-[#b9b4aa]/45'}`} />
-              <span
-                className="inline-block w-1.5 h-1.5 rounded-full"
-                style={{
-                  backgroundColor: !showWeatherLayer
-                    ? '#6b7280'
-                    : globalSnapshot?.isLive
-                      ? '#7dd3c2'
-                      : '#e4b363',
-                }}
-              />
-              <span>
-                Global Cloud &amp; Precip ·{' '}
-                {globalSnapshot ? (globalSnapshot.isLive ? 'LIVE' : 'BASELINE') : 'SYNCING'}
-              </span>
-              {globalSnapshot && (
-                <>
-                  <span className="opacity-35">·</span>
-                  <span className="text-[#b9b4aa]/75 tabular-nums">{globalSnapshot.observedAtUtc}</span>
-                </>
-              )}
-              <span className="ml-0.5 text-[8px] px-1.5 py-[1px] rounded bg-white/10">
-                {showWeatherLayer ? 'ON' : 'OFF'}
-              </span>
-            </button>
-            <div className="pointer-events-none w-full ort-glass-subtle rounded-full px-5 py-2 flex items-center gap-3 font-mono text-[10.5px] tracking-[0.08em] text-[#c2bdb3]/80">
-              <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#8dc2b5]/70 shrink-0" />
-              <span className="truncate">{transmission}</span>
+        {navMode !== 'orbit' ? (
+          <div className="w-full max-w-[540px] ort-glass rounded-2xl px-4 py-3 border-[#8dc2b5]/35 space-y-2 animate-ort-fade">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.14em] uppercase text-[#f4f1ea]">
+                <span className="inline-block w-2 h-2 rounded-full bg-[#8dc2b5] animate-pulse" />
+                <span>
+                  {navMode === 'cruise'
+                    ? `CRUISE → ${activePlanet}`
+                    : 'FREE FLIGHT · 6-DOF'}
+                </span>
+                <span className="opacity-35">·</span>
+                <span ref={flightHudSpeedRef} className="text-[#ffd58a] tabular-nums">
+                  0 km/s
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {navMode === 'cruise' ? (
+                  <button
+                    type="button"
+                    onClick={() => setInstantJumpSeq((s) => s + 1)}
+                    className="rounded-full bg-[#2f625c]/75 hover:bg-[#3a7a72] px-2.5 py-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#f4f1ea]"
+                  >
+                    Snap Now
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setCaptureOrbitSeq((s) => s + 1)}
+                    className="rounded-full bg-[#2f625c]/75 hover:bg-[#3a7a72] px-2.5 py-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#f4f1ea]"
+                  >
+                    [F] Lock Orbit
+                  </button>
+                )}
+              </div>
             </div>
-          </>
+
+            {navMode === 'cruise' && (
+              <div className="h-1 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  ref={flightHudProgressRef}
+                  className="h-full rounded-full bg-gradient-to-r from-[#8dc2b5] to-[#ffd58a]"
+                  style={{ width: '0%' }}
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] text-[#c8c2b7] tabular-nums">
+              <div className="flex items-center gap-2.5">
+                <span>
+                  {navMode === 'cruise' ? 'DIST ' : 'NEAR '}
+                  <span ref={flightHudNearestRef} className="text-[#8dc2b5]">
+                    {activePlanet}
+                  </span>{' '}
+                  <span ref={flightHudDistRef} className="text-[#f4f1ea]">
+                    —
+                  </span>
+                </span>
+                <span className="opacity-35">·</span>
+                <span ref={flightHudEtaRef}>6-DOF</span>
+                {navMode === 'cruise' && (
+                  <>
+                    <span className="opacity-35">·</span>
+                    <span>
+                      THR <span ref={flightHudThrottleRef} className="text-[#ffd58a]">1.0×</span>
+                    </span>
+                  </>
+                )}
+              </div>
+              <span className="text-[8.5px] uppercase tracking-[0.08em] text-[#b9b4aa]/80">
+                {navMode === 'cruise'
+                  ? 'Drag look · Scroll throttle · WASD free-fly'
+                  : 'WASD fly · Q/E vert · Shift boost · Drag steer'}
+              </span>
+            </div>
+          </div>
+        ) : activePlanet === 'EARTH' ? (
+          <button
+            type="button"
+            onClick={() => setShowWeatherLayer((v) => !v)}
+            aria-pressed={showWeatherLayer}
+            title="Toggle live global cloud & precipitation layer"
+            className={`ort-glass-subtle hover:border-[#8dc2b5]/45 transition-colors rounded-full px-3.5 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase ${
+              showWeatherLayer ? 'text-[#d9f0ea]' : 'text-[#b9b4aa]/65'
+            }`}
+          >
+            <Cloud className={`w-3 h-3 ${showWeatherLayer ? 'text-[#8dc2b5]' : 'text-[#b9b4aa]/45'}`} />
+            <span
+              className="inline-block w-1.5 h-1.5 rounded-full"
+              style={{
+                backgroundColor: !showWeatherLayer
+                  ? '#6b7280'
+                  : globalSnapshot?.isLive
+                    ? '#7dd3c2'
+                    : '#e4b363',
+              }}
+            />
+            <span>
+              Global Cloud &amp; Precip ·{' '}
+              {globalSnapshot ? (globalSnapshot.isLive ? 'LIVE' : 'BASELINE') : 'SYNCING'}
+            </span>
+            {globalSnapshot && (
+              <>
+                <span className="opacity-35">·</span>
+                <span className="text-[#b9b4aa]/75 tabular-nums">{globalSnapshot.observedAtUtc}</span>
+              </>
+            )}
+            <span className="ml-0.5 text-[8px] px-1.5 py-[1px] rounded bg-white/10">
+              {showWeatherLayer ? 'ON' : 'OFF'}
+            </span>
+          </button>
         ) : (
           <div className="w-full ort-glass rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 animate-ort-fade">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.14em] text-[#f4f1ea]">
+              <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.12em] text-[#f4f1ea] flex-wrap">
                 <span
                   className="inline-block w-2 h-2 rounded-full"
                   style={{ backgroundColor: PLANET_BY_ID[activePlanet].color }}
                 />
                 <span>{PLANET_BY_ID[activePlanet].name}</span>
-                <span className="text-[#ffb14d]/80">{PLANET_BY_ID[activePlanet].stat}</span>
+                {PLANET_BY_ID[activePlanet].bodyClass === 'dwarf' && (
+                  <span className="text-[8px] px-1.5 py-[1px] rounded bg-white/10 text-[#d8d3c8]">DWARF PLANET</span>
+                )}
+                <span className="text-[#ffb14d]/85 tabular-nums">
+                  r {(liveHelioRadiiAu[activePlanet] ?? PLANET_BY_ID[activePlanet].semiMajorAxisAu).toFixed(2)} AU · a {PLANET_BY_ID[activePlanet].semiMajorAxisAu.toFixed(2)} AU · e {PLANET_BY_ID[activePlanet].eccentricity.toFixed(3)}
+                </span>
               </div>
               <div className="mt-0.5 text-[11px] text-[#c8c3b9] truncate">
                 {PLANET_BY_ID[activePlanet].atmosphereLabel}
               </div>
+              {PLANET_BY_ID[activePlanet].visualNote && (
+                <div className="mt-0.5 text-[9px] font-mono text-[#ffd58a]/80 truncate" title={PLANET_BY_ID[activePlanet].visualNote}>
+                  VISUAL NOTE · {PLANET_BY_ID[activePlanet].visualNote}
+                </div>
+              )}
               <div
                 className="mt-1 text-[9px] font-mono tracking-[0.04em] text-[#8dc2b5]/80 truncate"
                 title={`Interpretive data sonification, not sound heard traveling through space. Basis: ${PLANET_BY_ID[activePlanet].soundscapeBasis}`}
@@ -937,6 +1253,59 @@ export function GlobeView({
             >
               <X className="w-3.5 h-3.5" />
             </button>
+          </div>
+        </div>
+      )}
+      {/* Solar System Scientific Provenance Dossier Modal */}
+      {solarDossierOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
+          <div className="ort-glass rounded-2xl max-w-[490px] w-full p-5 space-y-3.5 animate-ort-fade text-[11.5px] text-[#dbd6cc] leading-relaxed">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="font-mono text-[9.5px] tracking-[0.16em] uppercase text-[#8dc2b5]">
+                  Solar System Provenance Dossier
+                </div>
+                <h2 className="text-[19px] font-medium text-[#f4f1ea] mt-0.5">
+                  Ephemeris, Orbits &amp; Scale Disclosure
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSolarDossierOpen(false)}
+                className="text-[#b9b4aa] hover:text-white p-0.5"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 font-mono text-[10px] border-t border-white/10 pt-3">
+              <div>
+                <span className="text-[#b9b4aa]/75 uppercase block text-[8.5px]">Reference Frame</span>
+                <span className="text-[#f4f1ea]">ECLIPJ2000 (fixed ecliptic)</span>
+              </div>
+              <div>
+                <span className="text-[#b9b4aa]/75 uppercase block text-[8.5px]">Ephemeris Timestamp</span>
+                <span className="text-[#f4f1ea]">{utcStr}</span>
+              </div>
+              <div>
+                <span className="text-[#b9b4aa]/75 uppercase block text-[8.5px]">Orbital Solver</span>
+                <span className="text-[#f4f1ea]">NASA/JPL SSD Keplerian elements &amp; rates (1800–2050)</span>
+              </div>
+              <div>
+                <span className="text-[#b9b4aa]/75 uppercase block text-[8.5px]">Subsolar Point — Earth</span>
+                <span className="text-[#f4f1ea]">NOAA declination &amp; solar noon longitude</span>
+              </div>
+            </div>
+            <div className="space-y-2 border-t border-white/10 pt-3 text-[11px]">
+              <p>
+                <strong className="text-[#a9d5cb] font-medium">Orbital Geometry:</strong> All paths render true 3D Keplerian ellipses with eccentricity (<em>e</em>), inclination (<em>i</em>), ascending node, and perihelion orientation. The Sun sits at the true focus, not the geometric center.
+              </p>
+              <p>
+                <strong className="text-[#ffd58a] font-medium">Scale Disclosure:</strong> In 3D space, heliocentric distances and body equatorial radii share one linear scale (1 AU ≈ 23,455 Earth radii). On the 2D Solar Map, orbits are to scale while planet marker diameters are exaggerated for readability.
+              </p>
+              <p>
+                <strong className="text-[#f4f1ea] font-medium">Definitions &amp; Caveats:</strong> <code>r</code> denotes instantaneous live Sun distance; <code>a</code> denotes mean semi-major axis. Pluto is separated as an IAU dwarf planet. Neptune &amp; Uranus banding uses artistic Voyager-enhanced contrast.
+              </p>
+            </div>
           </div>
         </div>
       )}

@@ -43,17 +43,17 @@ export interface DebugSettings {
 }
 
 export const DEFAULT_DEBUG_SETTINGS: DebugSettings = {
-  nightSideBrightness: 0.04,
-  sunLightIntensity: 1.05,
-  earthCityLights: 2.5,
-  earthTerrainNight: 0.4,
-  planetSpinSpeed: 3.3,
-  sunGlare: 2.0,
-  sunBloom: 0.2,
-  earthHalo: 0.7,
-  exposure: 1.68,
-  showMoonOrbits: true,
-  showMoonLabels: true,
+  nightSideBrightness: 0.0,
+  sunLightIntensity: 1.0,
+  earthCityLights: 1.35,
+  earthTerrainNight: 0.0,
+  planetSpinSpeed: 1.0,
+  sunGlare: 1.35,
+  sunBloom: 0.16,
+  earthHalo: 0.6,
+  exposure: 1.08,
+  showMoonOrbits: false,
+  showMoonLabels: false,
   windowLight: 3.0,
   streetLampLight: 3.0,
   campfireLight: 3.0,
@@ -61,7 +61,7 @@ export const DEFAULT_DEBUG_SETTINGS: DebugSettings = {
   campfiresEnabled: true,
 };
 
-const STORAGE_KEY = 'naut-debug-settings-v0.8.0';
+const STORAGE_KEY = 'naut-debug-settings-v1.1';
 
 function loadState(): DebugSettings {
   try {

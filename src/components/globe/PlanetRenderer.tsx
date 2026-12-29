@@ -18,15 +18,19 @@ export type PlanetId =
 export interface PlanetCatalogEntry {
   id: PlanetId;
   name: string;
+  bodyClass: 'planet' | 'dwarf';
   stat: string;
   earthDistAu: number;
-  /** Approximate semi-major axis in AU, kept as a catalog reference value. */
+  /** J2000 semi-major axis (mean orbital distance from Sun) in AU — NASA/JPL SSD. */
   semiMajorAxisAu: number;
+  eccentricity: number;
+  inclinationDeg: number;
   /** Presentation-only lighting falloff input; never used for position or body size. */
   visualSunDist: number;
   color: string;
   atmosphereLabel: string;
   climateNote: string;
+  visualNote?: string;
   haloColor: string;
   haloStrength: number;
   oblateY?: number;
@@ -56,9 +60,12 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
   {
     id: 'MERCURY',
     name: 'MERCURY',
+    bodyClass: 'planet',
     stat: '0.39 AU',
     earthDistAu: 0.61,
-    semiMajorAxisAu: 0.39,
+    semiMajorAxisAu: 0.3871,
+    eccentricity: 0.2056,
+    inclinationDeg: 7.00,
     visualSunDist: scaleAuToVisualSunDist(0.39),
     color: '#cfc6b8',
     atmosphereLabel: 'Exosphere <10⁻¹⁴ bar · −180°C to +430°C diurnal swing',
@@ -71,9 +78,12 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
   {
     id: 'VENUS',
     name: 'VENUS',
+    bodyClass: 'planet',
     stat: '0.72 AU',
     earthDistAu: 0.28,
-    semiMajorAxisAu: 0.72,
+    semiMajorAxisAu: 0.7233,
+    eccentricity: 0.0068,
+    inclinationDeg: 3.39,
     visualSunDist: scaleAuToVisualSunDist(0.72),
     color: '#e0b98a',
     atmosphereLabel: '92 bar CO₂ / H₂SO₄ clouds · 464°C surface · 360 km/h super-rotation',
@@ -86,13 +96,16 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
   {
     id: 'EARTH',
     name: 'EARTH',
+    bodyClass: 'planet',
     stat: '1.00 AU',
     earthDistAu: 0,
-    semiMajorAxisAu: 1.0,
+    semiMajorAxisAu: 1.0000,
+    eccentricity: 0.0167,
+    inclinationDeg: 0.00,
     visualSunDist: scaleAuToVisualSunDist(1.0),
     color: '#7db5d8',
     atmosphereLabel: '1,013 hPa N₂/O₂ · 15°C mean · Liquid water cycle',
-    climateNote: 'Reference orbit — 4 live regional meteorology capsules active.',
+    climateNote: 'Reference orbit — 5 documented regional meteorology capsules active.',
     haloColor: '#56a6ff',
     haloStrength: 0.75,
     equatorialRadiusKm: 6378.1366,
@@ -102,9 +115,12 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
   {
     id: 'MARS',
     name: 'MARS',
+    bodyClass: 'planet',
     stat: '1.52 AU',
     earthDistAu: 0.52,
-    semiMajorAxisAu: 1.52,
+    semiMajorAxisAu: 1.5237,
+    eccentricity: 0.0934,
+    inclinationDeg: 1.85,
     visualSunDist: scaleAuToVisualSunDist(1.52),
     color: '#d2835c',
     atmosphereLabel: '6.1 hPa CO₂ · −63°C mean · Dust-devil & katabatic slope winds',
@@ -121,9 +137,12 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
   {
     id: 'JUPITER',
     name: 'JUPITER',
+    bodyClass: 'planet',
     stat: '5.20 AU',
     earthDistAu: 4.2,
-    semiMajorAxisAu: 5.2,
+    semiMajorAxisAu: 5.2029,
+    eccentricity: 0.0484,
+    inclinationDeg: 1.30,
     visualSunDist: scaleAuToVisualSunDist(5.2),
     color: '#d9a869',
     atmosphereLabel: 'H₂/He banded jets · −110°C cloud tops · 540 km/h zonal winds',
@@ -142,10 +161,13 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
   {
     id: 'SATURN',
     name: 'SATURN',
-    stat: '9.58 AU',
-    earthDistAu: 8.5,
-    semiMajorAxisAu: 9.58,
-    visualSunDist: scaleAuToVisualSunDist(9.58),
+    bodyClass: 'planet',
+    stat: '9.54 AU',
+    earthDistAu: 8.54,
+    semiMajorAxisAu: 9.5415,
+    eccentricity: 0.0539,
+    inclinationDeg: 2.49,
+    visualSunDist: scaleAuToVisualSunDist(9.54),
     color: '#e4c185',
     atmosphereLabel: 'H₂/He + water-ice rings · −140°C · 1,400 km/h equatorial jet',
     climateNote: 'Oblate gas giant casting sharp planetary shadow across Cassini-divided rings.',
@@ -166,13 +188,17 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
   {
     id: 'URANUS',
     name: 'URANUS',
-    stat: '19.20 AU',
-    earthDistAu: 18.2,
-    semiMajorAxisAu: 19.2,
-    visualSunDist: scaleAuToVisualSunDist(19.2),
+    bodyClass: 'planet',
+    stat: '19.19 AU',
+    earthDistAu: 18.19,
+    semiMajorAxisAu: 19.1892,
+    eccentricity: 0.0473,
+    inclinationDeg: 0.77,
+    visualSunDist: scaleAuToVisualSunDist(19.19),
     color: '#9be4ef',
     atmosphereLabel: '1.3 bar H₂/He/CH₄ · −197°C · 98° axial tilt, faint ring system',
     climateNote: 'Pale cyan methane-tinged ice giant rolling on its side with a faint ring band.',
+    visualNote: 'Subtle artistic methane-band contrast; Voyager 2 visible light appears nearly uniform cyan.',
     haloColor: '#8fe3f0',
     haloStrength: 0.35,
     oblateY: 0.977,
@@ -189,13 +215,17 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
   {
     id: 'NEPTUNE',
     name: 'NEPTUNE',
-    stat: '30.05 AU',
-    earthDistAu: 29.05,
-    semiMajorAxisAu: 30.05,
-    visualSunDist: scaleAuToVisualSunDist(30.05),
+    bodyClass: 'planet',
+    stat: '30.07 AU',
+    earthDistAu: 29.07,
+    semiMajorAxisAu: 30.0699,
+    eccentricity: 0.0086,
+    inclinationDeg: 1.77,
+    visualSunDist: scaleAuToVisualSunDist(30.07),
     color: '#4a6fe0',
     atmosphereLabel: 'H₂/He/CH₄ · −201°C · 2,100 km/h supersonic winds',
     climateNote: 'Deep-blue ice giant with atmospheric banding and storm-dark storms.',
+    visualNote: 'Artistic Voyager-enhanced contrast & banding; true-color Neptune appears paler cyan-blue.',
     haloColor: '#3f8cff',
     haloStrength: 0.45,
     equatorialRadiusKm: 24764,
@@ -209,13 +239,16 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
   {
     id: 'PLUTO',
     name: 'PLUTO',
+    bodyClass: 'dwarf',
     stat: '39.48 AU',
     earthDistAu: 38.48,
-    semiMajorAxisAu: 39.48,
+    semiMajorAxisAu: 39.4817,
+    eccentricity: 0.2488,
+    inclinationDeg: 17.14,
     visualSunDist: scaleAuToVisualSunDist(39.48),
     color: '#c7bfb3',
     atmosphereLabel: 'Thin N₂/CH₄ atmosphere · −232°C · nitrogen-ice & rocky cryo-plains',
-    climateNote: 'Small icy/rocky dwarf planet with light-tone nitrogen plains and dark basins.',
+    climateNote: 'IAU dwarf planet with nitrogen-ice convection basins and dark tholin terrains.',
     haloColor: '#c9c3bb',
     haloStrength: 0.0,
     equatorialRadiusKm: 1188.3,
@@ -488,17 +521,19 @@ function createPlanetMaterial(bodyId: Exclude<PlanetId, 'EARTH'>, sunDir: THREE.
           atmosAmt = 0.12;
         }
 
-        // Crisp terminator + subtle bump shading, scaled by distance-from-Sun intensity
-        float diff = smoothstep(uMode == 0 ? -0.04 : -0.18, uMode == 0 ? 0.08 : 0.22, ndl + bumpVal * 0.5);
-        float lambert = max(ndl, 0.0);
-        // Debug-tunable night-side brightness floor so the dark hemisphere never
-        // collapses into a fully invisible near-black silhouette.
-        float nightFloor = ((uMode == 0) ? 0.010 : 0.026) + uNightBrightness;
-        vec3 lit = col * (nightFloor + 0.035 * uLightIntensity + diff * (0.30 + lambert * 0.95) * uLightIntensity);
+        // Scientifically accurate solar illumination: strictly pitch-black night side
+        // unless raised explicitly via the Debug nightSideBrightness slider.
+        float ndlBumped = ndl + bumpVal * 0.22 * smoothstep(-0.02, 0.2, ndl);
+        float direct = pow(max(ndlBumped, 0.0), 0.9);
+        float twilight = (uMode != 0 && uMode != 7)
+          ? smoothstep(-0.05, 0.05, ndl) * (1.0 - smoothstep(0.0, 0.18, ndl)) * atmosAmt * 0.16
+          : 0.0;
+        vec3 lit = col * ((direct * 1.12 + twilight) * uLightIntensity + uNightBrightness);
 
-        // Atmospheric Fresnel limb
+        // Atmospheric Fresnel limb strictly gated to the sunlit hemisphere
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
-        lit = mix(lit, atmosTint, fresnel * atmosAmt * (0.15 + diff * 0.85));
+        float sunMask = smoothstep(-0.04, 0.28, ndl);
+        lit = mix(lit, atmosTint * uLightIntensity, fresnel * atmosAmt * 0.75 * sunMask);
 
         gl_FragColor = vec4(lit, 1.0);
       }
@@ -512,6 +547,7 @@ function createSaturnRingMaterial(sunDir: THREE.Vector3, planetRadius: number): 
       uSunDir: { value: sunDir.clone().normalize() },
       uPlanetRadius: { value: planetRadius },
       uLightIntensity: { value: 1.0 },
+      uNightBrightness: { value: 0.0 },
     },
     vertexShader: `
       varying vec3 vLocalPos;
@@ -526,6 +562,7 @@ function createSaturnRingMaterial(sunDir: THREE.Vector3, planetRadius: number): 
       uniform vec3 uSunDir;
       uniform float uPlanetRadius;
       uniform float uLightIntensity;
+      uniform float uNightBrightness;
       varying vec3 vLocalPos;
       varying vec3 vCenterOffset;
 
@@ -556,7 +593,7 @@ function createSaturnRingMaterial(sunDir: THREE.Vector3, planetRadius: number): 
           shadow = smoothstep(uPlanetRadius * 0.94, uPlanetRadius * 1.04, perp);
         }
 
-        vec3 col = baseCol * (0.08 + shadow * 0.96) * uLightIntensity;
+        vec3 col = baseCol * (uNightBrightness * 0.25 + shadow * 0.98) * uLightIntensity;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -572,6 +609,7 @@ function createUranusRingMaterial(sunDir: THREE.Vector3, planetRadius: number): 
       uSunDir: { value: sunDir.clone().normalize() },
       uPlanetRadius: { value: planetRadius },
       uLightIntensity: { value: 1.0 },
+      uNightBrightness: { value: 0.0 },
     },
     vertexShader: `
       varying vec3 vLocalPos;
@@ -586,6 +624,7 @@ function createUranusRingMaterial(sunDir: THREE.Vector3, planetRadius: number): 
       uniform vec3 uSunDir;
       uniform float uPlanetRadius;
       uniform float uLightIntensity;
+      uniform float uNightBrightness;
       varying vec3 vLocalPos;
       varying vec3 vCenterOffset;
 
@@ -609,7 +648,7 @@ function createUranusRingMaterial(sunDir: THREE.Vector3, planetRadius: number): 
           shadow = smoothstep(uPlanetRadius * 0.96, uPlanetRadius * 1.05, perp);
         }
 
-        vec3 col = baseCol * (0.10 + shadow * 0.9) * uLightIntensity;
+        vec3 col = baseCol * (uNightBrightness * 0.25 + shadow * 0.96) * uLightIntensity;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -669,8 +708,8 @@ export function ProceduralPlanet({
           vec3 V = normalize(cameraPosition - vWorldPos + vec3(1e-7));
           float rimRaw = clamp(0.62 - dot(vWorldNormal, V), 0.0, 1.0);
           float rim = pow(rimRaw, 4.0) * smoothstep(0.0, 0.42, rimRaw);
-          float sunSide = smoothstep(-0.35, 0.55, dot(vWorldNormal, normalize(uSunDir)));
-          gl_FragColor = vec4(uColor * (0.25 + sunSide * 0.9), rim * uStrength * (0.2 + sunSide * 0.72));
+          float sunSide = smoothstep(-0.05, 0.35, dot(vWorldNormal, normalize(uSunDir)));
+          gl_FragColor = vec4(uColor * (0.25 + sunSide * 0.9), rim * uStrength * sunSide);
         }
       `,
       blending: THREE.AdditiveBlending,
@@ -699,11 +738,13 @@ export function ProceduralPlanet({
       sunIntensityForSunDist(entry.visualSunDist) * debug.sunLightIntensity;
     if (ringMat) {
       ringMat.uniforms.uSunDir.value.copy(sunDir).normalize();
+      ringMat.uniforms.uNightBrightness.value = debug.nightSideBrightness;
       ringMat.uniforms.uLightIntensity.value =
         sunIntensityForSunDist(entry.visualSunDist) * debug.sunLightIntensity;
     }
     if (uranusRingMat) {
       uranusRingMat.uniforms.uSunDir.value.copy(sunDir).normalize();
+      uranusRingMat.uniforms.uNightBrightness.value = debug.nightSideBrightness;
       uranusRingMat.uniforms.uLightIntensity.value =
         sunIntensityForSunDist(entry.visualSunDist) * debug.sunLightIntensity;
     }

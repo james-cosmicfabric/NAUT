@@ -1,6 +1,6 @@
 export type RoofMaterial = 'timber' | 'earth' | 'thatch' | 'tin';
 
-export type PlaceId = 'lauterbrunnen' | 'taos' | 'shirakawago' | 'bruny';
+export type PlaceId = 'lauterbrunnen' | 'taos' | 'shirakawago' | 'bruny' | 'cazin';
 
 export type ConfidenceTier =
   | 'High-Res Regional Grid'
@@ -14,8 +14,42 @@ export type SimulationPreset =
   | 'clear_day'
   | 'overcast_mist'
   | 'steady_rain'
+  | 'thunderstorm'
   | 'snowfall'
+  | 'blizzard'
+  | 'golden_sunbreak'
   | 'clear_night';
+
+export type GameMode = 'atlas' | 'storm_chase' | 'detective';
+
+export type FieldTool = 'walk' | 'anemometer' | 'barometer' | 'camera';
+
+export interface CapturedPhoto {
+  id: string;
+  dataUrl: string;
+  title: string;
+  subtitle: string;
+  points: number;
+  timestamp: number;
+}
+
+export interface WeatherBeaconDef {
+  id: string;
+  title: string;
+  sensorType: 'anemometer' | 'barometer' | 'hydro_probe';
+  x: number;
+  z: number;
+  clueText: string;
+  points: number;
+}
+
+export interface ShelterZoneDef {
+  label: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
 
 export interface PlaceViewpoint {
   id: string;
@@ -42,6 +76,8 @@ export interface TerrainProvenance {
   demSource: string;
   orthoSource: string;
   shortBadge: string;
+  imageryDateNote: string;
+  demResolutionNote: string;
   originElevationM: number;
   spanMeters: number;
   tileZoom: number;
@@ -131,6 +167,8 @@ export interface PlaceCapsule {
     archiveSummary: string;
     culturalReviewNote: string;
     dataRightsNote: string;
+    assetStatus: string;
+    knownDeviations: string;
   };
   weatherConnector: {
     providerName: string;
@@ -167,6 +205,9 @@ export interface ResolvedWeatherState {
   fetchedAtIso: string;
   observationTimeIso: string;
   localTimeFormatted: string;
+  validDateTimeLabel: string;
+  fetchedTimeLabel: string;
+  modelRunNote: string;
   timezone: string;
   timezoneAbbreviation: string;
   temperatureC: number;

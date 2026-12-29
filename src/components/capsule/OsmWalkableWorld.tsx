@@ -116,26 +116,35 @@ export function OsmWalkableWorld({ place, osmData, terrain, weather }: OsmWalkab
           ? 'corrugated_iron'
           : 'split_shingles';
 
-  const wallTint =
+  const wallTints =
     place.id === 'lauterbrunnen'
-      ? '#b39d88'
+      ? ['#b39d88', '#9e8a78', '#c2b29f', '#8d7f72']
       : place.id === 'shirakawago'
-        ? '#7d6b5b'
+        ? ['#7d6b5b', '#6d5e52', '#8f7d6a', '#5f5248']
         : place.id === 'taos'
-          ? '#dec8ae'
-          : '#c8c2b6';
+          ? ['#dcc3a4', '#e5d8c5', '#c9a686', '#cbc3b4']
+          : place.id === 'cazin'
+            ? ['#dfd8ca', '#c9beae', '#82674e', '#d3cec4']
+            : ['#c8c2b6', '#b6b0a5', '#a3a6a8', '#cfc9be'];
 
-  const wallMat = usePBRMaterial(wallPreset, weather, {
-    repeat: [0.35, 0.35],
-    tint: wallTint,
-    wetClearcoat: 0.2,
-    wetDarken: 0.28,
-  });
-  const roofMat = usePBRMaterial(roofPreset, weather, {
+  const wallMat0 = usePBRMaterial(wallPreset, weather, { repeat: [0.35, 0.35], tint: wallTints[0], wetClearcoat: 0.2, wetDarken: 0.28 });
+  const wallMat1 = usePBRMaterial(wallPreset, weather, { repeat: [0.35, 0.35], tint: wallTints[1], wetClearcoat: 0.2, wetDarken: 0.28 });
+  const wallMat2 = usePBRMaterial(wallPreset, weather, { repeat: [0.35, 0.35], tint: wallTints[2], wetClearcoat: 0.2, wetDarken: 0.28 });
+  const wallMat3 = usePBRMaterial(wallPreset, weather, { repeat: [0.35, 0.35], tint: wallTints[3], wetClearcoat: 0.2, wetDarken: 0.28 });
+  const wallMats = [wallMat0, wallMat1, wallMat2, wallMat3];
+
+  const flatRoofMat = usePBRMaterial(roofPreset, weather, {
     repeat: [0.4, 0.4],
-    tint: place.id === 'lauterbrunnen' ? '#6c6864' : place.id === 'shirakawago' ? '#8c7e65' : '#9ea6aa',
+    tint: place.id === 'lauterbrunnen' ? '#6c6864' : place.id === 'shirakawago' ? '#8c7e65' : place.id === 'taos' ? '#c8ad8f' : '#9ea6aa',
     wetClearcoat: 0.72,
     wetDarken: 0.25,
+  });
+  const metalRoofMat = usePBRMaterial('corrugated_iron', weather, {
+    repeat: [0.5, 0.5],
+    tint: place.id === 'taos' ? '#9c9e9b' : '#7f878b',
+    metalness: 0.42,
+    roughness: 0.56,
+    wetClearcoat: 0.78,
   });
   const roadMat = usePBRMaterial('gravel_track', weather, {
     repeat: [1, 1],
@@ -185,11 +194,18 @@ export function OsmWalkableWorld({ place, osmData, terrain, weather }: OsmWalkab
       });
       bodyGeom.rotateX(-Math.PI / 2);
 
+      const isAltRoof = place.id === 'taos' ? b.id % 3 === 0 : b.id % 4 === 0;
+      const capDepth =
+        place.id === 'shirakawago'
+          ? 1.8
+          : isAltRoof && place.id === 'taos'
+            ? 0.95
+            : 0.52;
       const capGeom = new THREE.ExtrudeGeometry(shape, {
-        depth: place.id === 'shirakawago' ? 1.8 : 0.42,
+        depth: capDepth,
         bevelEnabled: true,
-        bevelThickness: place.id === 'shirakawago' ? 1.1 : 0.16,
-        bevelSize: 0.35,
+        bevelThickness: place.id === 'shirakawago' ? 1.1 : isAltRoof && place.id === 'taos' ? 0.52 : 0.2,
+        bevelSize: isAltRoof && place.id === 'taos' ? 0.48 : 0.32,
         bevelSegments: 2,
       });
       capGeom.rotateX(-Math.PI / 2);
@@ -201,6 +217,8 @@ export function OsmWalkableWorld({ place, osmData, terrain, weather }: OsmWalkab
         capGeom,
         bodyY: baseY - skirt,
         capY: baseY + b.height,
+        wallVariant: Math.abs(b.id) % 4,
+        useMetalRoof: isAltRoof,
       };
     });
   }, [osmData.buildings, sampleY, place.id]);
@@ -224,14 +242,14 @@ export function OsmWalkableWorld({ place, osmData, terrain, weather }: OsmWalkab
           <mesh
             position={[0, b.bodyY, 0]}
             geometry={b.bodyGeom}
-            material={wallMat}
+            material={wallMats[b.wallVariant]}
             castShadow
             receiveShadow
           />
           <mesh
             position={[0, b.capY, 0]}
             geometry={b.capGeom}
-            material={roofMat}
+            material={b.useMetalRoof ? metalRoofMat : flatRoofMat}
             castShadow
             receiveShadow
           />

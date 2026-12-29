@@ -18,17 +18,20 @@ import {
 } from 'lucide-react';
 import {
   CameraTelemetry,
+  GameMode,
   GeoContextConfig,
   OsmSceneData,
   PlaceCapsule,
   ResolvedWeatherState,
+  ShelterZoneDef,
   SimulationPreset,
   SolarState,
   TerrainProvenance,
+  WeatherBeaconDef,
 } from '../../types/ort';
 import { formatCoordinates } from '../../data/placeRegistry';
 import { degToCardinal } from '../../services/solarMath';
-import { SIMULATION_PRESETS } from '../../services/weatherResolver';
+import { formatHonestVisibility, SIMULATION_PRESETS } from '../../services/weatherResolver';
 import { OsmMinimap } from './OsmMinimap';
 
 interface CapsuleHUDProps {
@@ -59,6 +62,13 @@ interface CapsuleHUDProps {
   osmLoading: boolean;
   onChangeGeoContext: (next: GeoContextConfig) => void;
   showLookHint: boolean;
+  beacons?: WeatherBeaconDef[];
+  calibratedIds?: Set<string>;
+  shelterZones?: ShelterZoneDef[];
+  hideIdentity?: boolean;
+  gameMode?: GameMode;
+  desktopMode?: boolean;
+  onToggleDesktopMode?: () => void;
 }
 
 function getBadgeStyle(tier: ResolvedWeatherState['confidenceTier']) {
@@ -96,16 +106,21 @@ function OpticalCompassBar({
   telemetryRef,
   solar,
   windDeg,
+  beacons = [],
+  calibratedIds,
 }: {
   telemetryRef: MutableRefObject<CameraTelemetry>;
   solar: SolarState;
   windDeg: number;
+  beacons?: WeatherBeaconDef[];
+  calibratedIds?: Set<string>;
 }) {
   const ribbonRef = useRef<HTMLDivElement>(null);
   const headingTextRef = useRef<HTMLSpanElement>(null);
   const focalTextRef = useRef<HTMLSpanElement>(null);
   const sunTickRef = useRef<HTMLDivElement>(null);
   const windTickRef = useRef<HTMLDivElement>(null);
+  const beaconTickRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const ticks = useMemo(() => {
     const arr: number[] = [];
@@ -116,7 +131,7 @@ function OpticalCompassBar({
   useEffect(() => {
     let raf = 0;
     const loop = () => {
-      const { headingDeg, fovDeg } = telemetryRef.current;
+      const { headingDeg, fovDeg, playerX, playerZ } = telemetryRef.current;
       const offset = -headingDeg * PX_PER_DEG;
       if (ribbonRef.current) {
         ribbonRef.current.style.transform = `translate3d(${offset}px, 0, 0)`;
@@ -147,11 +162,25 @@ function OpticalCompassBar({
         windTickRef.current.style.opacity = vis ? '0.8' : '0';
         windTickRef.current.style.transform = `translate3d(${dWind * PX_PER_DEG}px, 0, 0)`;
       }
+      for (const b of beacons) {
+        const el = beaconTickRefs.current[b.id];
+        if (!el) continue;
+        const done = Boolean(calibratedIds?.has(b.id));
+        if (done) {
+          el.style.opacity = '0';
+          continue;
+        }
+        const bearing = ((Math.atan2(b.x - playerX, -(b.z - playerZ)) * 180) / Math.PI + 360) % 360;
+        const dB = deltaAngle(bearing);
+        const vis = Math.abs(dB) <= 60;
+        el.style.opacity = vis ? '0.95' : '0';
+        el.style.transform = `translate3d(${dB * PX_PER_DEG}px, 0, 0)`;
+      }
       raf = window.requestAnimationFrame(loop);
     };
     raf = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(raf);
-  }, [telemetryRef, solar.azimuthDeg, solar.elevationDeg, windDeg]);
+  }, [telemetryRef, solar.azimuthDeg, solar.elevationDeg, windDeg, beacons, calibratedIds]);
 
   return (
     <div className="hidden lg:flex flex-col items-center gap-1 pointer-events-none select-none">
@@ -206,6 +235,18 @@ function OpticalCompassBar({
             className="absolute left-1/2 bottom-0 -ml-[2px] w-1 h-1 rounded-full bg-[#8dc2b5] will-change-transform"
           />
 
+          {/* Uncalibrated weather beacon bearing diamonds */}
+          {beacons.map((b) => (
+            <div
+              key={b.id}
+              ref={(el) => {
+                beaconTickRefs.current[b.id] = el;
+              }}
+              style={{ opacity: 0 }}
+              className="absolute left-1/2 top-0.5 -ml-[3px] w-1.5 h-1.5 rotate-45 bg-[#ffb14d] shadow-[0_0_6px_#ffb14d] will-change-transform"
+            />
+          ))}
+
           {/* Center hairline reticle */}
           <div className="absolute left-1/2 top-0 bottom-0 w-[1px] bg-[#f4f1ea]/80 -translate-x-1/2" />
         </div>
@@ -248,6 +289,11 @@ export function CapsuleHUD({
   osmLoading,
   onChangeGeoContext,
   showLookHint,
+  beacons = [],
+  calibratedIds,
+  shelterZones = [],
+  hideIdentity = false,
+  desktopMode = false,
 }: CapsuleHUDProps) {
   const [dossierOpen, setDossierOpen] = useState(false);
   const [labOpen, setLabOpen] = useState(false);
@@ -313,16 +359,16 @@ export function CapsuleHUD({
           <div className="ort-glass-subtle rounded-xl px-4 py-2.5">
             <div className="flex items-baseline gap-2.5 flex-wrap">
               <h1 className="text-[19px] sm:text-[22px] font-medium tracking-tight text-[#f4f1ea] leading-none">
-                {place.identity.name}
+                {hideIdentity ? 'Unidentified Location' : place.identity.name}
               </h1>
               <span className="text-[12px] font-serif italic text-[#ccc7bc]">
-                {place.identity.region}
+                {hideIdentity ? 'Detective Field Case' : place.identity.region}
               </span>
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[10px] text-[#b9b4aa] tabular-nums">
-              <span>{formatCoordinates(place.identity.lat, place.identity.lon)}</span>
+              <span>{hideIdentity ? '??.????°?, ???.????°?' : formatCoordinates(place.identity.lat, place.identity.lon)}</span>
               <span className="opacity-35">·</span>
-              <span>{place.identity.elevationM} m</span>
+              <span>{hideIdentity ? '??? m' : `${place.identity.elevationM} m`}</span>
               <span className="opacity-35">·</span>
               <span className="text-[#f4f1ea]">{weather.localTimeFormatted} local</span>
             </div>
@@ -334,6 +380,8 @@ export function CapsuleHUD({
           telemetryRef={telemetryRef}
           solar={solar}
           windDeg={weather.windDirectionDeg}
+          beacons={beacons}
+          calibratedIds={calibratedIds}
         />
 
         {/* Right Column: Preview Override Pill + Interactive OSM Minimap */}
@@ -358,12 +406,16 @@ export function CapsuleHUD({
             telemetryRef={telemetryRef}
             walkTargetRef={walkTargetRef}
             onResetToShelter={onResetToShelter}
+            beacons={beacons}
+            calibratedIds={calibratedIds}
+            shelterZones={shelterZones}
+            hideIdentity={hideIdentity}
           />
         </div>
       </div>
 
       {/* Subtle transient navigation hint */}
-      {showLookHint && (
+      {showLookHint && !desktopMode && (
         <div className="pointer-events-none self-center mb-auto mt-5 animate-ort-fade">
           <div className="ort-glass-subtle rounded-full px-3.5 py-1 text-[10px] font-mono tracking-[0.14em] text-[#ebe6dc]/85 uppercase">
             WASD / Arrows to walk · Drag to look · Click minimap
@@ -375,38 +427,78 @@ export function CapsuleHUD({
       <div className="flex flex-col-reverse md:flex-row md:items-end justify-between gap-4">
         <div className="pointer-events-auto w-full md:max-w-[490px] flex flex-col gap-2 animate-ort-fade">
           {dossierOpen && (
-            <div className="ort-glass rounded-xl p-4 text-[12px] leading-relaxed text-[#dbd6cc] animate-ort-fade space-y-3">
+            <div className="ort-glass rounded-xl p-4 text-[11.5px] leading-relaxed text-[#dbd6cc] animate-ort-fade space-y-2.5 max-h-[58vh] overflow-y-auto ort-no-scrollbar">
+              {/* 1. Geography & Cartography */}
               <div>
-                <div className="font-mono text-[10px] tracking-[0.16em] text-[#8dc2b5] uppercase mb-1">
-                  Vernacular Form · {place.builtCharacter.traditionName}
+                <div className="font-mono text-[9.5px] tracking-[0.16em] text-[#8dc2b5] uppercase mb-1">
+                  01 · Geography &amp; Cartography
+                </div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[10px]">
+                  <span className="text-[#b9b4aa]">Coordinates</span>
+                  <span className="text-[#f4f1ea] tabular-nums">{formatCoordinates(place.identity.lat, place.identity.lon)}</span>
+                  <span className="text-[#b9b4aa]">Elevation</span>
+                  <span className="text-[#f4f1ea] tabular-nums">{place.identity.elevationM} m</span>
+                  <span className="text-[#b9b4aa]">Terrain DEM</span>
+                  <span className="text-[#ebe6dc]">{terrainProv.demResolutionNote}</span>
+                  <span className="text-[#b9b4aa]">Imagery</span>
+                  <span className="text-[#ebe6dc]">{terrainProv.imageryDateNote}</span>
+                  <span className="text-[#b9b4aa]">Map Vectors</span>
+                  <span className="text-[#ebe6dc]">
+                    <a
+                      href="https://www.openstreetmap.org/copyright"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-2 text-[#a9d5cb] hover:text-white"
+                    >
+                      © OpenStreetMap contributors
+                    </a>{' '}
+                    (footprints/roads only)
+                  </span>
+                </div>
+              </div>
+
+              {/* 2. Weather Provenance */}
+              <div className="pt-2 border-t border-[#f2ede2]/10">
+                <div className="font-mono text-[9.5px] tracking-[0.16em] text-[#d9a45b] uppercase mb-1">
+                  02 · Weather Provenance
+                </div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[10px]">
+                  <span className="text-[#b9b4aa]">Provider / Model</span>
+                  <span className="text-[#f4f1ea]">{place.weatherConnector.providerName} · {place.weatherConnector.modelName}</span>
+                  <span className="text-[#b9b4aa]">Grid Spacing</span>
+                  <span className="text-[#ebe6dc]">~{weather.gridResolutionKm} km regional cell</span>
+                  <span className="text-[#b9b4aa]">Valid Time</span>
+                  <span className="text-[#ebe6dc] tabular-nums">{weather.validDateTimeLabel}</span>
+                  <span className="text-[#b9b4aa]">Retrieved</span>
+                  <span className="text-[#ebe6dc] tabular-nums">{weather.fetchedTimeLabel}</span>
+                  <span className="text-[#b9b4aa]">Apparent Temp</span>
+                  <span className="text-[#ebe6dc]">Wind + humidity + solar (not NWS wind chill)</span>
+                </div>
+                <p className="mt-1.5 text-[10.5px] text-[#b9b4aa]">{place.weatherConnector.terrainLimitationNote}</p>
+              </div>
+
+              {/* 3. Architecture */}
+              <div className="pt-2 border-t border-[#f2ede2]/10">
+                <div className="font-mono text-[9.5px] tracking-[0.16em] text-[#8dc2b5] uppercase mb-1">
+                  03 · Architecture · {place.builtCharacter.traditionName}
                 </div>
                 <p>{place.builtCharacter.summaryNote}</p>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#f2ede2]/10 text-[11px]">
-                <div>
-                  <span className="font-mono text-[9.5px] tracking-[0.14em] text-[#b9b4aa]/80 uppercase block">
-                    Weather Interface
-                  </span>
-                  <span className="text-[#ebe6dc]">{place.builtCharacter.weatherInterfaceNote}</span>
-                </div>
-                <div>
-                  <span className="font-mono text-[9.5px] tracking-[0.14em] text-[#b9b4aa]/80 uppercase block">
-                    Terrain & Imagery
-                  </span>
-                  <span className="text-[#ebe6dc]">
-                    {terrainProv.demSource} · {terrainProv.orthoSource}
-                  </span>
-                </div>
-              </div>
-              <div className="pt-2 border-t border-[#f2ede2]/10 text-[11px] text-[#b9b4aa]">
-                <span className="font-mono text-[9.5px] tracking-[0.14em] text-[#d9a45b] uppercase block mb-0.5">
-                  Meteorological Limits & Honesty
-                </span>
-                <p>{place.weatherConnector.terrainLimitationNote}</p>
-                <p className="mt-1.5 text-[10px] text-[#b9b4aa]/75 font-mono">
-                  {place.evidence.dataRightsNote}
+                <p className="mt-1 text-[10.5px] text-[#b9b4aa]">
+                  <span className="text-[#ebe6dc]">Weather Interface:</span> {place.builtCharacter.weatherInterfaceNote}
                 </p>
               </div>
+
+              {/* 4. Visual Reconstruction & Known Deviations */}
+              <div className="pt-2 border-t border-[#f2ede2]/10 text-[10.5px] text-[#b9b4aa] space-y-1">
+                <div className="font-mono text-[9.5px] tracking-[0.16em] text-[#a9d5cb] uppercase">
+                  04 · Visual Reconstruction &amp; Deviations
+                </div>
+                <p><span className="text-[#ebe6dc]">Status:</span> {place.evidence.assetStatus}</p>
+                <p><span className="text-[#ebe6dc]">Cultural Note:</span> {place.evidence.culturalReviewNote}</p>
+                <p><span className="text-[#ebe6dc]">Known Deviations:</span> {place.evidence.knownDeviations}</p>
+                <p className="pt-0.5 text-[9.5px] font-mono text-[#b9b4aa]/75">{place.evidence.dataRightsNote}</p>
+              </div>
+
               <div className="pt-2 border-t border-[#f2ede2]/10 flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -438,7 +530,12 @@ export function CapsuleHUD({
                   <span className="text-[13.5px] font-medium text-[#f4f1ea]">
                     {weather.temperatureC.toFixed(1)}°C
                   </span>
-                  <span className="text-[#b9b4aa]">Feels {weather.apparentTempC.toFixed(0)}°</span>
+                  <span
+                    className="text-[#b9b4aa]"
+                    title="Open-Meteo apparent_temperature (combines wind, humidity, and solar radiation — not standard NWS wind chill)"
+                  >
+                    Apparent {weather.apparentTempC.toFixed(0)}°
+                  </span>
                   <span className="inline-flex items-center gap-1 text-[#dcd7cc]">
                     <Navigation
                       className="w-2.5 h-2.5 text-[#8dc2b5]"
@@ -450,18 +547,19 @@ export function CapsuleHUD({
                     )}
                   </span>
                   <span className="text-[#b9b4aa]">{Math.round(weather.humidityPct)}% RH</span>
-                  <span className="text-[#b9b4aa]">Vis {(weather.visibilityM / 1000).toFixed(1)} km</span>
+                  <span className="text-[#b9b4aa]">Vis {formatHonestVisibility(weather.visibilityM)}</span>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setDossierOpen((v) => !v)}
-                className="shrink-0 rounded-lg border border-[#f2ede2]/15 hover:border-[#8dc2b5]/50 bg-[#f2ede2]/[0.04] px-2.5 py-1 text-[10px] font-mono tracking-[0.08em] text-[#ebe6dc] flex items-center gap-1 transition-colors"
-                title="Expand architectural and meteorological dossier"
+                disabled={hideIdentity}
+                className="shrink-0 rounded-lg border border-[#f2ede2]/15 hover:border-[#8dc2b5]/50 disabled:opacity-40 bg-[#f2ede2]/[0.04] px-2.5 py-1 text-[10px] font-mono tracking-[0.08em] text-[#ebe6dc] flex items-center gap-1 transition-colors"
+                title={hideIdentity ? 'Dossier sealed in Detective Mode' : 'Expand scientific evidence & provenance dossier'}
               >
-                <span>Dossier</span>
-                {dossierOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+                <span>{hideIdentity ? 'Sealed' : 'Dossier'}</span>
+                {!hideIdentity && (dossierOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />)}
               </button>
             </div>
 
@@ -479,19 +577,25 @@ export function CapsuleHUD({
                     weather.confidenceTier
                   )}`}
                 >
-                  {weather.confidenceTier}
+                  {weather.modelTag} · ~{weather.gridResolutionKm} km
                 </span>
-                <span className="font-mono text-[9.5px] text-[#b9b4aa] inline-flex items-center gap-1">
+                <span className="font-mono text-[9.5px] text-[#b9b4aa] inline-flex items-center gap-1" title={`${terrainProv.imageryDateNote} | ${terrainProv.demResolutionNote}`}>
                   <Layers className="w-2.5 h-2.5 text-[#8dc2b5]" />
                   {terrainProv.status === 'loading'
                     ? 'Streaming DEM…'
                     : terrainProv.status === 'ready'
-                      ? terrainProv.shortBadge
+                      ? `${place.terrainConfig.orthoProvider === 'swisstopo' ? 'SWISSIMAGE' : 'Esri'} · DEM Z${terrainProv.tileZoom}`
                       : 'Fallback ground'}
                 </span>
               </div>
-              <div className="flex items-center gap-2 font-mono text-[10px] text-[#b9b4aa]/85 shrink-0 tabular-nums">
-                <span>Upd {weather.localTimeFormatted}</span>
+              <div className="flex items-center gap-2 font-mono text-[9.5px] text-[#b9b4aa]/85 shrink-0 tabular-nums">
+                <span title={`Model valid time: ${weather.validDateTimeLabel}`}>
+                  Valid {weather.localTimeFormatted}
+                </span>
+                <span className="opacity-35">·</span>
+                <span title="Time retrieved from Open-Meteo">
+                  Fetched {weather.fetchedTimeLabel}
+                </span>
                 {!weather.isOverride && (
                   <button
                     type="button"

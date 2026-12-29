@@ -3,7 +3,7 @@
 An interactive living weather atlas combining a real-time globe and explorable 3D place capsules powered by real weather and geo data.
 
 ## Version
-0.1.0
+1.1.0
 
 ## About
 NAUT renders a living planet — a rotating globe driven by live solar positioning and weather, alongside explorable "place capsules" that recreate real locations in 3D with procedural terrain, vegetation, atmosphere, and precipitation.

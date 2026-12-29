@@ -25,6 +25,22 @@ import {
   sunDirectionForBody,
   sunIntensityForSunDist,
 } from './PlanetRenderer';
+import {
+  computeArrivalOffset,
+  createSolarFlightPlan,
+  formatSolarDistance,
+  formatSolarSpeed,
+  getPlanetOrbitDistance,
+  sampleSolarFlight,
+  stepFreeFlight,
+  type FreeFlightState,
+  type SolarFlightPlan,
+  type SolarNavMode,
+} from './solarFlightEngine';
+import {
+  PlanetaryAtmospherePins,
+  type PlanetaryLandmark,
+} from './SolarExplorationLayers';
 
 export interface SpatialPlanetProjection {
   id: PlanetId;
@@ -42,11 +58,20 @@ export interface SpatialFrameData {
   width: number;
   height: number;
   activePlanet: PlanetId;
+  navMode: SolarNavMode;
   isTraveling: boolean;
   travelTargetId: PlanetId | null;
   playerPositionAu: { x: number; y: number };
   sunBearingDeltaDeg: number;
   sunInFront: boolean;
+  speedText: string;
+  distanceRemainingAu: number;
+  etaSeconds: number;
+  throttleMultiplier: number;
+  nearestBodyId: PlanetId | 'SUN';
+  nearestBodyDistText: string;
+  canCaptureOrbit: boolean;
+  progress: number;
   planets: SpatialPlanetProjection[];
 }
 
@@ -60,7 +85,13 @@ interface GlobeCanvasProps {
   /** True while a planet-to-planet travel cinematic is in progress. */
   warping: boolean;
   instantJumpSeq?: number;
+  freeFlightToggleSeq?: number;
+  captureOrbitSeq?: number;
   onWarpStateChange?: (isWarping: boolean) => void;
+  onNavModeChange?: (mode: SolarNavMode) => void;
+  onCaptureOrbitTarget?: (targetId: PlanetId) => void;
+  onSelectLandmark?: (landmark: PlanetaryLandmark | null) => void;
+  selectedLandmarkId?: string | null;
   onSpatialFrameRef?: MutableRefObject<((data: SpatialFrameData) => void) | null>;
   /** Per-frame (0..1) flight speed fraction, driven by the travel velocity envelope. */
   onFlightSpeedRef?: MutableRefObject<((speed: number, solarPass?: number) => void) | null>;
@@ -80,83 +111,10 @@ interface GlobeCanvasProps {
 }
 
 const GLOBE_RADIUS = planetRadiusScene('EARTH');
-const planetCameraDistance = (bodyId: PlanetId) => planetRadiusScene(bodyId) * 5.8;
+const planetCameraDistance = (bodyId: PlanetId) => getPlanetOrbitDistance(bodyId);
 
 /** How long (ms) the camera must be left alone before the cinematic auto-orbit resumes. */
 const CINEMATIC_IDLE_MS = 3000;
-/** Seconds over which the camera pivots toward its destination while flying. */
-const FLIGHT_TURN_SECONDS = 1.2;
-const FLIGHT_MIN_TRANSIT_SECONDS = 4.0;
-const FLIGHT_MAX_SPEED_AU_PER_SECOND = 8;
-const FLIGHT_ACCELERATION_AU_PER_SECOND_SQUARED = 2;
-const FLIGHT_SPEED_FLOOR = 0.1;
-
-interface FlightProfile {
-  distanceAu: number;
-  peakSpeedAuPerSecond: number;
-  totalSeconds: number;
-  progressSamples: number[];
-  speedSamples: number[];
-}
-
-interface FlightSample {
-  progress: number;
-  speedAuPerSecond: number;
-}
-
-/**
- * Build a smooth 10%-to-peak-to-10% speed envelope from current AU distance.
- * Short trips get a lower peak; distant trips reach the shared cap and take
- * proportionally longer.
- */
-function createFlightProfile(distanceAu: number): FlightProfile {
-  const distance = Math.max(0, distanceAu);
-  const envelopeArea = FLIGHT_SPEED_FLOOR + (1 - FLIGHT_SPEED_FLOOR) * (2 / Math.PI);
-  const peakSpeed = Math.min(
-    FLIGHT_MAX_SPEED_AU_PER_SECOND,
-    distance / (FLIGHT_MIN_TRANSIT_SECONDS * envelopeArea),
-    Math.sqrt(distance * FLIGHT_ACCELERATION_AU_PER_SECOND_SQUARED)
-  );
-  const steps = 160;
-  const brakeZoneAu = Math.min(1, distance * 0.35);
-  const speeds = Array.from({ length: steps + 1 }, (_, index) => {
-    const t = index / steps;
-    const base = FLIGHT_SPEED_FLOOR + (1 - FLIGHT_SPEED_FLOOR) * Math.sin(Math.PI * t);
-    const remainingAu = distance * (1 - t);
-    const brakeT = THREE.MathUtils.clamp(remainingAu / Math.max(1e-8, brakeZoneAu), 0, 1);
-    const brakeEase = brakeT * brakeT * (3 - 2 * brakeT);
-    const arrivalFactor = 0.12 + 0.88 * brakeEase;
-    return base * arrivalFactor;
-  });
-  const cumulative = [0];
-  for (let i = 1; i <= steps; i++) {
-    cumulative.push(cumulative[i - 1] + (speeds[i - 1] + speeds[i]) * 0.5 / steps);
-  }
-  const area = cumulative[steps];
-  const progressSamples = cumulative.map((value) => value / Math.max(1e-8, area));
-  return {
-    distanceAu: distance,
-    peakSpeedAuPerSecond: peakSpeed,
-    totalSeconds: distance < 1e-8 ? 0 : distance / Math.max(1e-8, peakSpeed * area),
-    progressSamples,
-    speedSamples: speeds,
-  };
-}
-
-/** Integrate the bell-shaped velocity curve so camera and wind share one motion. */
-function sampleFlightProfile(profile: FlightProfile, elapsedSeconds: number): FlightSample {
-  if (profile.distanceAu < 1e-8) return { progress: 1, speedAuPerSecond: 0 };
-
-  const t = THREE.MathUtils.clamp(elapsedSeconds / profile.totalSeconds, 0, 1);
-  const scaledIndex = t * (profile.progressSamples.length - 1);
-  const index = Math.min(profile.progressSamples.length - 2, Math.floor(scaledIndex));
-  const blend = scaledIndex - index;
-
-  return {
-    progress: THREE.MathUtils.lerp(profile.progressSamples[index], profile.progressSamples[index + 1], blend),
-    speedAuPerSecond: THREE.MathUtils.lerp(profile.speedSamples[index], profile.speedSamples[index + 1], blend) * profile.peakSpeedAuPerSecond,
-  };
-}
 
 /**
  * Computes the orientation quaternion placing Earth's live UTC subsolar point
@@ -234,6 +192,7 @@ function PlanetaryMoons({
             uSunDir: { value: sunDir.clone().normalize() },
             uColor: { value: new THREE.Color(moon.color) },
             uLightIntensity: { value: lightIntensity },
+            uNightBrightness: { value: 0.0 },
           },
           vertexShader: `
             varying vec3 vWorldNormal;
@@ -246,12 +205,11 @@ function PlanetaryMoons({
             uniform vec3 uSunDir;
             uniform vec3 uColor;
             uniform float uLightIntensity;
+            uniform float uNightBrightness;
             varying vec3 vWorldNormal;
             void main() {
               float ndl = dot(normalize(vWorldNormal), normalize(uSunDir));
-              float diff = smoothstep(-0.08, 0.12, ndl);
-              float lambert = max(ndl, 0.0);
-              vec3 lit = uColor * (0.032 + 0.04 * uLightIntensity + diff * (0.28 + lambert * 0.96) * uLightIntensity);
+              vec3 lit = uColor * (pow(max(ndl, 0.0), 0.92) * 1.12 * uLightIntensity + uNightBrightness);
               gl_FragColor = vec4(lit, 1.0);
             }
           `,
@@ -283,6 +241,7 @@ function PlanetaryMoons({
       if (mat) {
         mat.uniforms.uSunDir.value.copy(sunDir).normalize();
         mat.uniforms.uLightIntensity.value = moonLight;
+        mat.uniforms.uNightBrightness.value = debug.nightSideBrightness;
       }
       if (orbitLines[index]?.line) {
         orbitLines[index].line.visible = showOrbits;
@@ -382,13 +341,12 @@ function RayleighAtmosphereHalo({ sunDir }: { sunDir: THREE.Vector3 }) {
           float rimRaw = clamp(0.62 - dot(vWorldNormal, viewDir), 0.0, 1.0);
           float rim = pow(rimRaw, 4.2) * smoothstep(0.0, 0.42, rimRaw);
           float sunDot = dot(vWorldNormal, normalize(uSunDir));
-          float sunSide = smoothstep(-0.35, 0.55, sunDot);
-          float arc = smoothstep(-0.45, 0.6, sunDot);
+          float sunSide = smoothstep(-0.06, 0.38, sunDot);
           vec3 dayBlue = vec3(0.34, 0.66, 1.0);
           vec3 duskTint = vec3(0.95, 0.56, 0.34);
-          float twilight = exp(-pow(sunDot * 3.8, 2.0));
-          vec3 col = mix(dayBlue, duskTint, twilight * 0.32) * (0.3 + sunSide * 1.05);
-          float alpha = rim * (0.22 + sunSide * 0.72) * arc * uIntensity;
+          float twilight = exp(-pow(sunDot * 5.0, 2.0)) * sunSide;
+          vec3 col = mix(dayBlue, duskTint, twilight * 0.32) * (0.35 + sunSide * 1.05);
+          float alpha = rim * sunSide * uIntensity * 0.88;
           gl_FragColor = vec4(col, max(alpha, 0.0));
         }
       `,
@@ -536,26 +494,26 @@ function LiveEarthWeatherLayer({
           vec3 N = normalize(vWorldNormal);
           vec3 L = normalize(uSunDir);
           float ndl = dot(N, L);
-          float dayLit = smoothstep(-0.22, 0.24, ndl);
-          float twilight = exp(-pow((ndl + 0.03) * 6.5, 2.0));
+          float dayLit = smoothstep(-0.06, 0.14, ndl);
+          float twilight = exp(-pow((ndl + 0.02) * 8.0, 2.0)) * dayLit;
 
-          // Base neutral cloud albedo (crisp day white, subtle slate night)
+          // Base neutral cloud albedo (crisp day white, pitch-dark on unlit night side)
           vec3 cloudDay = vec3(0.95, 0.96, 0.97);
-          vec3 cloudNight = vec3(0.18, 0.24, 0.33);
+          vec3 cloudNight = vec3(0.02, 0.03, 0.05);
           vec3 col = mix(cloudNight, cloudDay, dayLit);
           col = mix(col, vec3(0.95, 0.68, 0.46), twilight * 0.28);
 
           // Synoptic precipitation tinting (rain = cool teal-slate, snow = frost-cyan)
-          vec3 rainTint = mix(vec3(0.14, 0.29, 0.37), vec3(0.41, 0.68, 0.76), dayLit);
-          vec3 snowTint = mix(vec3(0.28, 0.40, 0.50), vec3(0.87, 0.95, 1.00), dayLit);
+          vec3 rainTint = mix(vec3(0.04, 0.07, 0.10), vec3(0.41, 0.68, 0.76), dayLit);
+          vec3 snowTint = mix(vec3(0.05, 0.07, 0.09), vec3(0.87, 0.95, 1.00), dayLit);
           col = mix(col, rainTint, clamp(rainAmt * 0.72, 0.0, 0.62));
           col = mix(col, snowTint, clamp(snowAmt * 0.78, 0.0, 0.68));
 
           // Deepen slightly in high-wind storm centers
           col *= 1.0 - stormAmt * 0.14 * dayLit;
 
-          // Keep night storm systems subtly readable without masking golden city lights
-          float nightFactor = mix(0.26 + max(rainAmt, snowAmt) * 0.22, 1.0, dayLit);
+          // Keep night clouds near-invisible over unlit oceans so dark side stays realistic
+          float nightFactor = mix(0.015, 1.0, dayLit);
           gl_FragColor = vec4(col, alpha * nightFactor);
         }
       `,
@@ -734,8 +692,9 @@ function GlobePin({
 }
 
 /**
- * Camera-locked anti-aliased GLSL spectral starfield rendered purely behind all
- * solar-system geometry (depthTest: false, renderOrder: -100).
+ * Camera-locked anti-aliased GLSL spectral starfield sitting on a far spherical shell
+ * (2.6M..3.0M inside camera.far = 5.0M) with hardware depthTest: true so every planet,
+ * moon, and the Sun 100% occlude stars behind them.
  */
 function SpectralStarfield() {
   const starRef = useRef<THREE.Points>(null);
@@ -748,7 +707,7 @@ function SpectralStarfield() {
     const sizes = new Float32Array(count);
     const c = new THREE.Color();
     for (let i = 0; i < count; i++) {
-      const r = 160 + Math.random() * 50;
+      const r = 2_600_000 + Math.random() * 400_000;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       arr[i * 3] = r * Math.sin(phi) * Math.cos(theta);
@@ -796,7 +755,7 @@ function SpectralStarfield() {
       `,
       transparent: true,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
     });
     return { geom: g, mat: m };
   }, []);
@@ -821,7 +780,6 @@ function SpectralStarfield() {
       geometry={geom}
       material={mat}
       frustumCulled={false}
-      renderOrder={-100}
     />
   );
 }
@@ -835,9 +793,8 @@ function SunDisc({ groupRef }: { groupRef: MutableRefObject<THREE.Group | null> 
   const glareSpriteRef = useRef<THREE.Sprite>(null);
   const coronaSpriteRef = useRef<THREE.Sprite>(null);
   const photosphereRef = useRef<THREE.Mesh>(null);
-  const flareGroupRef = useRef<THREE.Group>(null);
 
-  const { photosphereMat, coronaTex, glareTex, flareLines } = useMemo(() => {
+  const { photosphereMat, coronaTex, glareTex } = useMemo(() => {
     const makeSprite = (stops: Array<[number, string]>): THREE.Texture => {
       const size = 256;
       const canvas = document.createElement('canvas');
@@ -909,29 +866,7 @@ function SunDisc({ groupRef }: { groupRef: MutableRefObject<THREE.Group | null> 
       [1.0, 'rgba(255,170,95,0.0)'],
     ]);
 
-    const flareLines = Array.from({ length: 7 }, (_, index) => {
-      const angle = (index / 7) * Math.PI * 2;
-      const radius = SUN_RADIUS_SCENE;
-      const points = [
-        new THREE.Vector3(Math.cos(angle - 0.14) * radius, Math.sin(angle - 0.14) * radius, 0),
-        new THREE.Vector3(Math.cos(angle - 0.07) * radius * 1.08, Math.sin(angle - 0.07) * radius * 1.08, radius * 0.12),
-        new THREE.Vector3(Math.cos(angle) * radius * 1.16, Math.sin(angle) * radius * 1.16, radius * 0.18),
-        new THREE.Vector3(Math.cos(angle + 0.07) * radius * 1.08, Math.sin(angle + 0.07) * radius * 1.08, radius * 0.12),
-        new THREE.Vector3(Math.cos(angle + 0.14) * radius, Math.sin(angle + 0.14) * radius, 0),
-      ];
-      const curve = new THREE.CatmullRomCurve3(points);
-      const geometry = new THREE.BufferGeometry().setFromPoints(curve.getPoints(20));
-      const material = new THREE.LineBasicMaterial({
-        color: index % 2 ? '#ff8b22' : '#ffc45a',
-        transparent: true,
-        opacity: 0.18,
-        depthWrite: false,
-      });
-      const line = new THREE.Line(geometry, material);
-      return { geometry, material, line };
-    });
-
-    return { photosphereMat, coronaTex, glareTex, flareLines };
+    return { photosphereMat, coronaTex, glareTex };
   }, []);
 
   useEffect(() => {
@@ -939,12 +874,8 @@ function SunDisc({ groupRef }: { groupRef: MutableRefObject<THREE.Group | null> 
       photosphereMat.dispose();
       coronaTex.dispose();
       glareTex.dispose();
-      flareLines.forEach(({ geometry, material }) => {
-        geometry.dispose();
-        material.dispose();
-      });
     };
-  }, [photosphereMat, coronaTex, glareTex, flareLines]);
+  }, [photosphereMat, coronaTex, glareTex]);
 
   useFrame(({ camera, clock }) => {
     const grp = groupRef.current;
@@ -954,12 +885,6 @@ function SunDisc({ groupRef }: { groupRef: MutableRefObject<THREE.Group | null> 
     if (photosphereRef.current) {
       photosphereRef.current.rotation.y = time * 0.012;
       photosphereMat.uniforms.uTime.value = time;
-    }
-    if (flareGroupRef.current) {
-      flareGroupRef.current.rotation.z = Math.sin(time * 0.11) * 0.025;
-      flareLines.forEach(({ material }, index) => {
-        material.opacity = 0.14 + (0.03 + index % 3 * 0.015) * (0.5 + 0.5 * Math.sin(time * 0.28 + index));
-      });
     }
 
     const dist = camera.position.distanceTo(grp.position);
@@ -982,11 +907,6 @@ function SunDisc({ groupRef }: { groupRef: MutableRefObject<THREE.Group | null> 
       <mesh ref={photosphereRef} material={photosphereMat}>
         <sphereGeometry args={[SUN_RADIUS_SCENE, 48, 32]} />
       </mesh>
-      <group ref={flareGroupRef}>
-        {flareLines.map(({ line }, index) => (
-          <primitive key={`solar-flare-${index}`} object={line} />
-        ))}
-      </group>
       {/* Broad soft warm corona */}
       <sprite ref={coronaSpriteRef} scale={[SUN_RADIUS_SCENE * 2.2, SUN_RADIUS_SCENE * 2.2, 1]}>
         <spriteMaterial
@@ -1133,7 +1053,13 @@ function GlobeScene({
   activePlanet,
   warping,
   instantJumpSeq = 0,
+  freeFlightToggleSeq = 0,
+  captureOrbitSeq = 0,
   onWarpStateChange,
+  onNavModeChange,
+  onCaptureOrbitTarget,
+  onSelectLandmark,
+  selectedLandmarkId = null,
   onSpatialFrameRef,
   onFlightSpeedRef,
   hoveredPlaceId,
@@ -1152,8 +1078,6 @@ function GlobeScene({
   const planetGroupRefs = useRef<Partial<Record<PlanetId, THREE.Group | null>>>({});
   const downPosRef = useRef<{ x: number; y: number } | null>(null);
   const isDraggingRef = useRef(false);
-  // Timestamp of the last camera input (drag/zoom); the cinematic auto-orbit resumes
-  // once this is older than CINEMATIC_IDLE_MS. Starts at 0 so it is already "idle".
   const lastUserInteractionRef = useRef<number>(0);
   const transitionStartRef = useRef<number | null>(null);
   const transitionOriginRef = useRef<THREE.Vector3>(new THREE.Vector3());
@@ -1161,36 +1085,57 @@ function GlobeScene({
   const completedRef = useRef(false);
   const wasActiveRef = useRef(isActive);
 
-  // Floating-origin heliocentric anchor (keeps the viewed body/flight point near (0,0,0)).
+  // Floating-origin heliocentric anchor
   const sceneOriginRef = useRef<THREE.Vector3>(bodyPosition(activePlanet).clone());
 
-  // Cinematic planet-to-planet flight state (supports mid-flight retargeting).
-  const flightStartRef = useRef<number | null>(null);
-  const flightProfileRef = useRef<FlightProfile>(createFlightProfile(0));
-  const flightOriginHelioRef = useRef<THREE.Vector3>(bodyPosition(activePlanet).clone());
-  const flightTargetHelioRef = useRef<THREE.Vector3>(bodyPosition(activePlanet).clone());
+  // Unified 3-mode solar navigation state: 'orbit' | 'cruise' | 'free'
+  const [navMode, setNavMode] = useState<SolarNavMode>('orbit');
+  const navModeRef = useRef<SolarNavMode>('orbit');
+  const setNavModeBoth = (mode: SolarNavMode) => {
+    navModeRef.current = mode;
+    setNavMode(mode);
+    onNavModeChange?.(mode);
+  };
+
+  // Curved spline autopilot cruise state
+  const activePlanRef = useRef<SolarFlightPlan | null>(null);
+  const cruiseElapsedRef = useRef(0);
+  const cruiseThrottleRef = useRef(1.0);
+  const cruiseVelDirRef = useRef(new THREE.Vector3(0, 0, -1));
+  const freeLookYawRef = useRef(0);
+  const freeLookPitchRef = useRef(0);
   const flightTargetRef = useRef<PlanetId>(activePlanet);
-  const flightStartCameraPosRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 0.2, 1));
-  const flightCameraDistanceRef = useRef<number>(planetCameraDistance(activePlanet));
-  const flightTargetCameraDistanceRef = useRef<number>(planetCameraDistance(activePlanet));
-  const flightTransitViewDirRef = useRef<THREE.Vector3>(new THREE.Vector3(1, 0, 0));
-  const userRotatedDuringFlightRef = useRef(false);
   const prevInstantJumpSeqRef = useRef(instantJumpSeq);
+  const prevFreeToggleSeqRef = useRef(freeFlightToggleSeq);
+  const prevCaptureSeqRef = useRef(captureOrbitSeq);
+
+  // 6-DOF gravity-well adaptive free-flight state
+  const freeFlightRef = useRef<FreeFlightState>({
+    shipHelioPos: bodyPosition(activePlanet).clone(),
+    velocity: new THREE.Vector3(),
+    yaw: 0,
+    pitch: 0,
+    speedTrim: 1.0,
+  });
+  const freeKeysRef = useRef<Set<string>>(new Set());
+  const customDragRef = useRef<{ active: boolean; lx: number; ly: number }>({
+    active: false,
+    lx: 0,
+    ly: 0,
+  });
+  const nearestBodyIdRef = useRef<PlanetId | 'SUN'>(activePlanet);
+  const landmarkGoalDirRef = useRef<THREE.Vector3 | null>(null);
 
   const [renderedPlanet, setRenderedPlanet] = useState<PlanetId>(activePlanet);
 
-  // Reusable scratch vectors for 60fps useFrame (zero GC churn).
+  // Reusable scratch vectors for 60fps useFrame (zero GC churn)
   const simDateRef = useRef(new Date());
   const tmpVecA = useMemo(() => new THREE.Vector3(), []);
   const tmpVecB = useMemo(() => new THREE.Vector3(), []);
-  const tmpVecC = useMemo(() => new THREE.Vector3(), []);
   const tmpProj = useMemo(() => new THREE.Vector3(), []);
   const tmpForward = useMemo(() => new THREE.Vector3(), []);
   const tmpRight = useMemo(() => new THREE.Vector3(), []);
-  // Dedicated flight-cinematic scratches (kept out of the shared pool to avoid aliasing).
-  const flightVecA = useMemo(() => new THREE.Vector3(), []);
-  const flightVecB = useMemo(() => new THREE.Vector3(), []);
-  const flightVecC = useMemo(() => new THREE.Vector3(), []);
+  const tmpEuler = useMemo(() => new THREE.Euler(0, 0, 0, 'YXZ'), []);
 
   // Stable date snapshot for memoized alignment & per-frame sun directions.
   const initialDate = useMemo(() => new Date(), []);
@@ -1209,8 +1154,108 @@ function GlobeScene({
     return map;
   }, [initialDate]);
 
-  const easeInOutCubic = (x: number): number =>
-    x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  // Helper: capture current heliocentric ship position & orientation cleanly from ANY mode
+  const getCurrentShipHelioPos = (): THREE.Vector3 => {
+    if (navModeRef.current === 'orbit') {
+      return sceneOriginRef.current.clone().add(camera.position);
+    }
+    return sceneOriginRef.current.clone();
+  };
+
+  // Helper: initiate a seamless curved spline cruise to targetId
+  const startCruiseTo = (targetId: PlanetId, instant = false) => {
+    const nowDate = simDateRef.current;
+    const startHelio = getCurrentShipHelioPos();
+    const launchVel =
+      navModeRef.current === 'cruise'
+        ? cruiseVelDirRef.current.clone()
+        : navModeRef.current === 'free' && freeFlightRef.current.velocity.lengthSq() > 1
+          ? freeFlightRef.current.velocity.clone().normalize()
+          : null;
+
+    landmarkGoalDirRef.current = null;
+    onSelectLandmark?.(null);
+
+    if (instant) {
+      const targetHelio = bodyPosition(targetId, nowDate);
+      const approach = new THREE.Vector3().subVectors(targetHelio, startHelio);
+      if (approach.lengthSq() < 1e-4) approach.set(0, 0, -1);
+      approach.normalize();
+      const offset = computeArrivalOffset(targetId, approach, nowDate, earthQuat);
+
+      activePlanRef.current = null;
+      sceneOriginRef.current.copy(targetHelio);
+      camera.position.copy(offset);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(0, 0, 0);
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.fov = 42;
+        camera.updateProjectionMatrix();
+      }
+      if (controlsRef.current) {
+        controlsRef.current.target.set(0, 0, 0);
+        controlsRef.current.minDistance = planetRadiusScene(targetId) * 1.18;
+        controlsRef.current.maxDistance = Math.max(
+          planetCameraDistance(targetId) * 120,
+          SCENE_UNITS_PER_AU * 45
+        );
+        controlsRef.current.update();
+      }
+      setRenderedPlanet(targetId);
+      flightTargetRef.current = targetId;
+      setNavModeBoth('orbit');
+      onWarpStateChange?.(false);
+      onFlightSpeedRef?.current?.(0, 0);
+      return;
+    }
+
+    const plan = createSolarFlightPlan({
+      originId: navModeRef.current === 'orbit' ? renderedPlanet : null,
+      targetId,
+      startHelioPos: startHelio,
+      startQuat: camera.quaternion.clone(),
+      launchVelDir: launchVel,
+      simDate: nowDate,
+      earthQuat,
+    });
+
+    activePlanRef.current = plan;
+    cruiseElapsedRef.current = 0;
+    cruiseThrottleRef.current = 1.0;
+    freeLookYawRef.current = 0;
+    freeLookPitchRef.current = 0;
+    flightTargetRef.current = targetId;
+
+    // Switch seamlessly to ship-centered floating origin (exact same world view, 0px jump!)
+    sceneOriginRef.current.copy(startHelio);
+    camera.position.set(0, 0, 0);
+    setRenderedPlanet(targetId);
+    setNavModeBoth('cruise');
+    onWarpStateChange?.(true);
+  };
+
+  // Helper: enter gravity-well adaptive 6-DOF free flight cleanly from ANY mode
+  const enterFreeFlight = () => {
+    const startHelio = getCurrentShipHelioPos();
+    tmpEuler.setFromQuaternion(camera.quaternion, 'YXZ');
+    freeFlightRef.current = {
+      shipHelioPos: startHelio.clone(),
+      velocity:
+        navModeRef.current === 'cruise' && activePlanRef.current
+          ? cruiseVelDirRef.current.clone().multiplyScalar(0.5)
+          : new THREE.Vector3(),
+      yaw: tmpEuler.y,
+      pitch: THREE.MathUtils.clamp(tmpEuler.x, -1.42, 1.42),
+      speedTrim: 1.0,
+    };
+    activePlanRef.current = null;
+    landmarkGoalDirRef.current = null;
+    onSelectLandmark?.(null);
+    sceneOriginRef.current.copy(startHelio);
+    camera.position.set(0, 0, 0);
+    setNavModeBoth('free');
+    onWarpStateChange?.(false);
+  };
 
   // Initial mount camera: well-balanced sunlit view around Europe/Africa/Atlantic terminator.
   useEffect(() => {
@@ -1218,6 +1263,7 @@ function GlobeScene({
     const localDir = latLonToVec3(26, 12, startDist);
     const rotated = new THREE.Vector3(localDir[0], localDir[1], localDir[2]).applyQuaternion(earthQuat);
     camera.position.copy(rotated);
+    camera.up.set(0, 1, 0);
     camera.lookAt(0, 0, 0);
     sceneOriginRef.current.copy(bodyPosition('EARTH', initialDate));
     if (controlsRef.current) {
@@ -1232,11 +1278,17 @@ function GlobeScene({
     if (isActive && !wasActiveRef.current) {
       const bodyId = renderedPlanet;
       const targetDist = planetCameraDistance(bodyId);
-      const dir = camera.position.lengthSq() > 1e-6
-        ? camera.position.clone().normalize()
-        : new THREE.Vector3(0, 0.25, 1).normalize();
+      const dir =
+        camera.position.lengthSq() > 1e-6
+          ? camera.position.clone().normalize()
+          : new THREE.Vector3(0, 0.25, 1).normalize();
       camera.position.copy(dir.multiplyScalar(targetDist));
+      camera.up.set(0, 1, 0);
       camera.lookAt(0, 0, 0);
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.fov = 42;
+        camera.updateProjectionMatrix();
+      }
       sceneOriginRef.current.copy(bodyPosition(bodyId));
       if (controlsRef.current) {
         controlsRef.current.target.set(0, 0, 0);
@@ -1244,6 +1296,7 @@ function GlobeScene({
       }
       transitionStartRef.current = null;
       completedRef.current = false;
+      setNavModeBoth('orbit');
     }
     wasActiveRef.current = isActive;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1251,81 +1304,156 @@ function GlobeScene({
 
   // Start (or smoothly retarget mid-flight!) when activePlanet changes — ZERO lockout.
   useEffect(() => {
-    if (activePlanet === renderedPlanet && flightStartRef.current === null) return;
-    if (activePlanet === flightTargetRef.current && flightStartRef.current !== null) return;
-
-    const nowDate = new Date();
-    const targetHelio = bodyPosition(activePlanet, nowDate);
-    const originHelio = sceneOriginRef.current.clone();
-    const distAu = originHelio.distanceTo(targetHelio) / SCENE_UNITS_PER_AU;
-
-    flightOriginHelioRef.current.copy(originHelio);
-    flightTargetHelioRef.current.copy(targetHelio);
-    flightTargetRef.current = activePlanet;
-    flightProfileRef.current = createFlightProfile(distAu);
-
-    const curDist = Math.max(0.05, camera.position.length());
-    flightCameraDistanceRef.current = curDist;
-    flightTargetCameraDistanceRef.current = planetCameraDistance(activePlanet);
-    flightStartCameraPosRef.current.copy(camera.position);
-    flightTransitViewDirRef.current.copy(camera.position).normalize();
-    userRotatedDuringFlightRef.current = false;
-    flightStartRef.current = performance.now();
-
-    setRenderedPlanet(activePlanet);
-    onWarpStateChange?.(true);
+    if (activePlanet === renderedPlanet && navModeRef.current === 'orbit') return;
+    if (activePlanet === flightTargetRef.current && navModeRef.current === 'cruise') return;
+    startCruiseTo(activePlanet, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePlanet, camera]);
+  }, [activePlanet]);
 
   // Instant snap when user re-clicks the already-selected destination during flight.
   useEffect(() => {
     if (instantJumpSeq === prevInstantJumpSeqRef.current) return;
     prevInstantJumpSeqRef.current = instantJumpSeq;
-    if (flightStartRef.current === null) return;
-
-    const targetId = flightTargetRef.current;
-    const nowDate = new Date();
-    const targetHelio = bodyPosition(targetId, nowDate);
-    const endDist = planetCameraDistance(targetId);
-
-    sceneOriginRef.current.copy(targetHelio);
-    flightStartRef.current = null;
-
-    if (!userRotatedDuringFlightRef.current) {
-      if (targetId === 'EARTH') {
-        const sub = computeSubsolarPoint(nowDate);
-        const dir = latLonToVec3(26, sub.lon - 32, 1);
-        camera.position
-          .set(dir[0], dir[1], dir[2])
-          .applyQuaternion(earthQuat)
-          .normalize()
-          .multiplyScalar(endDist);
-      } else {
-        const sunAng = sunDirectionForBody(targetId, nowDate);
-        const side = new THREE.Vector3(0, 1, 0).cross(sunAng).normalize();
-        camera.position
-          .copy(sunAng)
-          .multiplyScalar(0.55)
-          .addScaledVector(side, 0.8)
-          .add(new THREE.Vector3(0, 0.22, 0))
-          .normalize()
-          .multiplyScalar(endDist);
-      }
-    } else {
-      const dir = camera.position.lengthSq() > 1e-6
-        ? camera.position.clone().normalize()
-        : new THREE.Vector3(0, 0.2, 1).normalize();
-      camera.position.copy(dir.multiplyScalar(endDist));
-    }
-
-    camera.lookAt(0, 0, 0);
-    if (controlsRef.current) {
-      controlsRef.current.target.set(0, 0, 0);
-      controlsRef.current.update();
-    }
-    onWarpStateChange?.(false);
+    if (navModeRef.current !== 'cruise') return;
+    startCruiseTo(flightTargetRef.current, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [instantJumpSeq, camera, earthQuat]);
+  }, [instantJumpSeq]);
+
+  // External toggle Free Flight button from GlobeView
+  useEffect(() => {
+    if (freeFlightToggleSeq === prevFreeToggleSeqRef.current) return;
+    prevFreeToggleSeqRef.current = freeFlightToggleSeq;
+    if (navModeRef.current === 'free') {
+      const target = nearestBodyIdRef.current !== 'SUN' ? nearestBodyIdRef.current : renderedPlanet;
+      onCaptureOrbitTarget?.(target);
+      startCruiseTo(target, false);
+    } else {
+      enterFreeFlight();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [freeFlightToggleSeq]);
+
+  // External Capture Orbit [F] trigger from GlobeView
+  useEffect(() => {
+    if (captureOrbitSeq === prevCaptureSeqRef.current) return;
+    prevCaptureSeqRef.current = captureOrbitSeq;
+    if (navModeRef.current === 'free' && nearestBodyIdRef.current !== 'SUN') {
+      const target = nearestBodyIdRef.current;
+      onCaptureOrbitTarget?.(target);
+      startCruiseTo(target, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [captureOrbitSeq]);
+
+  // Keyboard listener for 6-DOF solar free flight (WASD / Q / E / Space / C / Shift / F)
+  useEffect(() => {
+    if (!isActive || transitionTargetId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const code = e.code;
+      if (code === 'KeyF' && navModeRef.current === 'free' && nearestBodyIdRef.current !== 'SUN') {
+        const target = nearestBodyIdRef.current;
+        onCaptureOrbitTarget?.(target);
+        startCruiseTo(target, false);
+        return;
+      }
+      if (
+        code === 'KeyW' ||
+        code === 'KeyA' ||
+        code === 'KeyS' ||
+        code === 'KeyD' ||
+        code === 'KeyQ' ||
+        code === 'KeyE' ||
+        code === 'KeyC' ||
+        code === 'Space' ||
+        code === 'ShiftLeft' ||
+        code === 'ShiftRight'
+      ) {
+        if (code === 'Space') e.preventDefault();
+        freeKeysRef.current.add(code);
+        // Immediately unlock 6-DOF free flight the moment user presses WASD/Q/E in orbit or cruise!
+        if (
+          navModeRef.current !== 'free' &&
+          (code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD' || code === 'KeyQ' || code === 'KeyE')
+        ) {
+          enterFreeFlight();
+        }
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => freeKeysRef.current.delete(e.code);
+    const onBlur = () => freeKeysRef.current.clear();
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActive, transitionTargetId]);
+
+  // Direct pointer free-look (cruise) & yaw/pitch steering (free) + scroll throttle/speed trim
+  useEffect(() => {
+    const dom = gl.domElement;
+    const onPointerDown = (e: PointerEvent) => {
+      if (navModeRef.current === 'orbit' || e.button !== 0) return;
+      customDragRef.current = { active: true, lx: e.clientX, ly: e.clientY };
+      isDraggingRef.current = true;
+      dom.style.cursor = 'grabbing';
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!customDragRef.current.active || navModeRef.current === 'orbit') return;
+      const dx = e.clientX - customDragRef.current.lx;
+      const dy = e.clientY - customDragRef.current.ly;
+      customDragRef.current.lx = e.clientX;
+      customDragRef.current.ly = e.clientY;
+
+      if (navModeRef.current === 'cruise') {
+        freeLookYawRef.current = THREE.MathUtils.clamp(freeLookYawRef.current - dx * 0.0045, -2.6, 2.6);
+        freeLookPitchRef.current = THREE.MathUtils.clamp(freeLookPitchRef.current - dy * 0.0045, -1.25, 1.25);
+      } else if (navModeRef.current === 'free') {
+        freeFlightRef.current.yaw -= dx * 0.004;
+        freeFlightRef.current.pitch = THREE.MathUtils.clamp(
+          freeFlightRef.current.pitch - dy * 0.004,
+          -1.42,
+          1.42
+        );
+      }
+    };
+    const onPointerUp = () => {
+      if (!customDragRef.current.active) return;
+      customDragRef.current.active = false;
+      isDraggingRef.current = false;
+      dom.style.cursor = 'auto';
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (navModeRef.current === 'orbit') return;
+      e.preventDefault();
+      const mult = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      if (navModeRef.current === 'cruise') {
+        cruiseThrottleRef.current = THREE.MathUtils.clamp(cruiseThrottleRef.current * mult, 0.35, 3.5);
+      } else if (navModeRef.current === 'free') {
+        freeFlightRef.current.speedTrim = THREE.MathUtils.clamp(
+          freeFlightRef.current.speedTrim * mult,
+          0.2,
+          4.0
+        );
+      }
+    };
+
+    dom.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    dom.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      dom.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      dom.removeEventListener('wheel', onWheel);
+    };
+  }, [gl]);
 
   useEffect(() => {
     if (!transitionTargetId) {
@@ -1333,10 +1461,11 @@ function GlobeScene({
       completedRef.current = false;
       return;
     }
-    // A place-capsule transition supersedes any in-progress spatial flight.
-    if (flightStartRef.current !== null) {
-      flightStartRef.current = null;
+    const wasAway = navModeRef.current !== 'orbit' || renderedPlanet !== 'EARTH';
+    if (wasAway) {
+      activePlanRef.current = null;
       setRenderedPlanet('EARTH');
+      setNavModeBoth('orbit');
       onWarpStateChange?.(false);
     }
     const targetPlace = places.find((p) => p.id === transitionTargetId);
@@ -1344,12 +1473,21 @@ function GlobeScene({
 
     sceneOriginRef.current.copy(bodyPosition('EARTH'));
     const localTarget = latLonToVec3(targetPlace.identity.lat, targetPlace.identity.lon, GLOBE_RADIUS * 1.38);
-    transitionOriginRef.current.copy(camera.position);
+    // Guard: if entering capsule from cruise/free where camera.position was (0,0,0), start from orbit altitude
+    if (wasAway || camera.position.lengthSq() < 0.25) {
+      const startLocal = latLonToVec3(targetPlace.identity.lat, targetPlace.identity.lon, GLOBE_RADIUS * 5.8);
+      transitionOriginRef.current.set(startLocal[0], startLocal[1], startLocal[2]).applyQuaternion(earthQuat);
+      camera.position.copy(transitionOriginRef.current);
+      camera.lookAt(0, 0, 0);
+    } else {
+      transitionOriginRef.current.copy(camera.position);
+    }
     transitionGoalRef.current
       .set(localTarget[0], localTarget[1], localTarget[2])
       .applyQuaternion(earthQuat);
     transitionStartRef.current = performance.now();
     completedRef.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transitionTargetId, places, camera, earthQuat, onWarpStateChange]);
 
   // Load local NASA Earth textures cleanly
@@ -1426,27 +1564,28 @@ function GlobeScene({
           vec3 H = normalize(L + V);
           float oceanSpec = pow(max(dot(N, H), 0.0), 42.0) * isWater * smoothstep(-0.05, 0.25, ndl) * 0.55;
 
-          // Day side illumination with lifted oceanic blue readability
-          float dayFactor = smoothstep(-0.16, 0.14, ndl);
+          // Day side illumination — strictly dark beyond terminator (no ambient wash)
+          float dayFactor = smoothstep(-0.05, 0.08, ndl);
           vec3 oceanLift = dayCol * vec3(1.12, 1.32, 1.58) + vec3(0.02, 0.06, 0.12);
           vec3 albedo = mix(dayCol, oceanLift, isWater * 0.65);
-          vec3 litDay = albedo * (0.18 + ndlBump * 1.18) + vec3(0.82, 0.92, 1.0) * oceanSpec;
+          vec3 litDay = albedo * (pow(max(ndlBump, 0.0), 0.92) * 1.22) + vec3(0.82, 0.92, 1.0) * oceanSpec;
 
           // Subtle warm copper atmospheric twilight scattering band along terminator
-          float twilight = exp(-pow((ndl + 0.02) * 8.5, 2.0));
-          litDay += vec3(0.95, 0.48, 0.22) * twilight * 0.24 * (0.4 + isWater * 0.6);
+          float twilight = exp(-pow((ndl + 0.01) * 10.5, 2.0)) * smoothstep(-0.06, 0.08, ndl);
+          litDay += vec3(0.95, 0.48, 0.22) * twilight * 0.22 * (0.4 + isWater * 0.6);
 
-          // Night side: deep readable blue-black terrain + warm golden NASA city lights
+          // Night side: truly black when uNightTerrain == 0 + crisp warm NASA city lights
           vec3 nightBase = dayCol * vec3(0.055, 0.082, 0.135) * uNightTerrain;
-          float cityMask = smoothstep(0.08, -0.18, ndl);
+          float cityMask = smoothstep(0.06, -0.14, ndl);
           vec3 cityGlow = nightLights * vec3(1.18, 0.92, 0.62) * 1.35 * uCityLights * cityMask;
 
           vec3 finalCol = mix(nightBase + cityGlow, litDay, dayFactor);
 
-          // Subtle Fresnel atmospheric aerial perspective over Earth surface
+          // Atmospheric Fresnel strictly gated to the sunlit hemisphere
           float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
-          vec3 atmosCol = mix(vec3(0.12, 0.25, 0.48), vec3(0.45, 0.72, 1.0), dayFactor);
-          finalCol = mix(finalCol, atmosCol, fresnel * (0.28 + dayFactor * 0.34));
+          float sunFresnelMask = smoothstep(-0.04, 0.3, ndl);
+          vec3 atmosCol = vec3(0.45, 0.72, 1.0);
+          finalCol = mix(finalCol, atmosCol, fresnel * 0.42 * sunFresnelMask);
 
           gl_FragColor = vec4(finalCol, 1.0);
         }
@@ -1481,6 +1620,16 @@ function GlobeScene({
     earthShaderMat.uniforms.uSunDir.value.copy(earthSunDir).normalize();
 
     // 1. Capsule zoom-in transition (supersedes flight/orbit)
+    let hudSpeedText = '0 km/s';
+    let hudDistRemAu = 0;
+    let hudEtaSec = 0;
+    let hudProgress = 0;
+    let hudNearestBody: PlanetId | 'SUN' = renderedPlanet;
+    let hudNearestDistText = formatSolarDistance(
+      Math.max(0.01, camera.position.length() - planetRadiusScene(renderedPlanet))
+    );
+    let hudCanCapture = false;
+
     if (transitionTargetId && transitionStartRef.current !== null) {
       const targetPlace = places.find((p) => p.id === transitionTargetId);
       const elapsed = (performance.now() - transitionStartRef.current) / 920;
@@ -1502,77 +1651,116 @@ function GlobeScene({
         completedRef.current = true;
         onTransitionComplete(targetPlace);
       }
-    } else if (flightStartRef.current !== null) {
-      // 2. Liftoff and travel start at the exact same time: the camera advances
-      //    along the real heliocentric vector while smoothly pivoting toward the
-      //    destination (a single 10%-to-peak-to-10% motion curve, never pausing).
-      const elapsedSeconds = Math.max(0, (performance.now() - flightStartRef.current) / 1000);
-      const targetId = flightTargetRef.current;
-      const originHelio = flightOriginHelioRef.current;
-      const targetHelio = flightTargetHelioRef.current;
-      const profile = flightProfileRef.current;
+    } else if (navModeRef.current === 'cruise' && activePlanRef.current) {
+      // 2. Curved logarithmic spline cruise (0° snaps, 512-node endpoint-clustered profile)
+      const plan = activePlanRef.current;
+      cruiseElapsedRef.current += dt * cruiseThrottleRef.current;
 
-      if (elapsedSeconds < profile.totalSeconds) {
-        // Camera and sound use the same integrated speed envelope; distance is
-        // therefore exact and the peak always lands at the vector midpoint.
-        const sample = sampleFlightProfile(profile, elapsedSeconds);
-        sceneOriginRef.current.lerpVectors(originHelio, targetHelio, sample.progress);
-        const targetScenePos = flightVecC.copy(targetHelio).sub(sceneOriginRef.current);
-        const cameraDistance = THREE.MathUtils.lerp(
-          flightCameraDistanceRef.current,
-          flightTargetCameraDistanceRef.current,
-          sample.progress
-        );
+      // Gently spring panoramic free-look back to forward when not dragging
+      if (!customDragRef.current.active) {
+        const settle = Math.exp(-dt * 2.2);
+        freeLookYawRef.current *= settle;
+        freeLookPitchRef.current *= settle;
+      }
 
-        // Blend the camera bearing from its launch direction toward the destination
-        // over the first stretch of the flight, so liftoff and travel coincide
-        // without an abrupt view flip.
-        const turnEase = easeInOutCubic(
-          THREE.MathUtils.clamp(elapsedSeconds / FLIGHT_TURN_SECONDS, 0, 1)
-        );
-        const startDir = tmpVecA.copy(flightStartCameraPosRef.current).normalize();
-        const destDir = tmpVecB.copy(targetScenePos).normalize();
-        const bearing = tmpVecC.copy(startDir).lerp(destDir, turnEase).normalize();
+      const sample = sampleSolarFlight(
+        plan,
+        cruiseElapsedRef.current,
+        freeLookYawRef.current,
+        freeLookPitchRef.current
+      );
 
-        camera.position.copy(bearing).multiplyScalar(cameraDistance);
-        camera.lookAt(tmpVecA.copy(camera.position).addScaledVector(bearing, 1));
+      sceneOriginRef.current.copy(sample.shipHelioPos);
+      camera.position.set(0, 0, 0);
+      camera.quaternion.copy(sample.cameraQuat);
+      cruiseVelDirRef.current.copy(sample.velocityDir);
 
-        const cameraHeliocentric = flightVecA.copy(sceneOriginRef.current).add(camera.position);
-        const sunDistance = cameraHeliocentric.length();
-        const solarPass = 1 - THREE.MathUtils.smoothstep(
-          sunDistance,
-          SUN_RADIUS_SCENE * 1.05,
-          SUN_RADIUS_SCENE * 1.85
-        );
-        onFlightSpeedRef?.current?.(
-          THREE.MathUtils.clamp(
-            sample.speedAuPerSecond / Math.max(1e-8, profile.peakSpeedAuPerSecond),
-            0,
-            1
-          ),
-          solarPass
-        );
-      } else {
-        sceneOriginRef.current.copy(targetHelio);
-        camera.position
-          .copy(flightTransitViewDirRef.current)
-          .multiplyScalar(flightTargetCameraDistanceRef.current);
+      if (camera instanceof THREE.PerspectiveCamera) {
+        if (Math.abs(camera.fov - sample.fovDeg) > 0.05) {
+          camera.fov = THREE.MathUtils.lerp(camera.fov, sample.fovDeg, 1 - Math.exp(-dt * 6));
+          camera.updateProjectionMatrix();
+        }
+      }
+
+      onFlightSpeedRef?.current?.(sample.speedFraction, sample.solarPass);
+
+      hudSpeedText = formatSolarSpeed(sample.speedScenePerSec * cruiseThrottleRef.current);
+      hudDistRemAu = sample.distanceRemainingAu;
+      hudEtaSec = sample.etaSeconds / Math.max(0.1, cruiseThrottleRef.current);
+      hudProgress = sample.progress;
+      hudNearestBody = plan.targetId;
+      hudNearestDistText = formatSolarDistance(
+        sample.shipHelioPos.distanceTo(plan.targetHelioPos) - planetRadiusScene(plan.targetId)
+      );
+
+      if (sample.done) {
+        // Exact floating-origin handoff to OrbitControls (zero pixel jump!)
+        const finalOffset = sample.shipHelioPos.clone().sub(plan.targetHelioPos);
+        sceneOriginRef.current.copy(plan.targetHelioPos);
+        camera.position.copy(finalOffset);
+        camera.up.set(0, 1, 0);
         camera.lookAt(0, 0, 0);
-        onFlightSpeedRef?.current?.(FLIGHT_SPEED_FLOOR * 0.12);
-        flightStartRef.current = null;
+        if (camera instanceof THREE.PerspectiveCamera) {
+          camera.fov = 42;
+          camera.updateProjectionMatrix();
+        }
+        activePlanRef.current = null;
         if (controlsRef.current) {
           controlsRef.current.target.set(0, 0, 0);
-          controlsRef.current.minDistance = planetRadiusScene(targetId) * 1.18;
+          controlsRef.current.minDistance = planetRadiusScene(plan.targetId) * 1.18;
           controlsRef.current.maxDistance = Math.max(
-            planetCameraDistance(targetId) * 120,
+            planetCameraDistance(plan.targetId) * 120,
             SCENE_UNITS_PER_AU * 45
           );
           controlsRef.current.update();
         }
+        onFlightSpeedRef?.current?.(0, 0);
+        setNavModeBoth('orbit');
         onWarpStateChange?.(false);
       }
+    } else if (navModeRef.current === 'free') {
+      // 3. Gravity-well adaptive 6-DOF solar free flight
+      const keys = freeKeysRef.current;
+      const forward = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+      const right = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+      const up =
+        (keys.has('KeyE') || keys.has('Space') ? 1 : 0) -
+        (keys.has('KeyQ') || keys.has('KeyC') ? 1 : 0);
+      const boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+      const res = stepFreeFlight(freeFlightRef.current, { forward, right, up, boost }, dt, simDate);
+      sceneOriginRef.current.copy(freeFlightRef.current.shipHelioPos);
+      camera.position.set(0, 0, 0);
+      camera.quaternion.copy(res.cameraQuat);
+
+      if (camera instanceof THREE.PerspectiveCamera) {
+        if (Math.abs(camera.fov - res.fovDeg) > 0.05) {
+          camera.fov = THREE.MathUtils.lerp(camera.fov, res.fovDeg, 1 - Math.exp(-dt * 5.5));
+          camera.updateProjectionMatrix();
+        }
+      }
+
+      nearestBodyIdRef.current = res.nearestBodyId;
+      onFlightSpeedRef?.current?.(res.speedFraction * 0.85, res.solarPass);
+
+      hudSpeedText = formatSolarSpeed(res.speedScenePerSec);
+      hudNearestBody = res.nearestBodyId;
+      hudNearestDistText = formatSolarDistance(res.nearestSurfaceDistScene);
+      hudCanCapture = res.canCaptureOrbit;
+    } else if (landmarkGoalDirRef.current && !isDraggingRef.current) {
+      // 4. Smooth orbital slew toward a clicked planetary atmospheric landmark
+      sceneOriginRef.current.copy(bodyPosition(renderedPlanet, simDate));
+      const curLen = camera.position.length();
+      const curDir = tmpVecB.copy(camera.position).normalize();
+      curDir.lerp(landmarkGoalDirRef.current, 1 - Math.exp(-dt * 4.2)).normalize();
+      camera.position.copy(curDir.multiplyScalar(curLen));
+      camera.lookAt(0, 0, 0);
+      controlsRef.current?.update();
+      if (curDir.dot(landmarkGoalDirRef.current) > 0.9992) {
+        landmarkGoalDirRef.current = null;
+      }
     } else if (focusPlaceId && !hoveredPlaceId && renderedPlanet === 'EARTH') {
-      // 3. Smooth hover pan to a documented node on Earth
+      // 5. Smooth hover pan to a documented node on Earth
       const p = places.find((x) => x.id === focusPlaceId);
       if (p) {
         sceneOriginRef.current.copy(bodyPosition('EARTH', simDate));
@@ -1589,14 +1777,14 @@ function GlobeScene({
         controlsRef.current?.update();
       }
     } else {
-      // Keep origin locked accurately to the current planet
+      // 6. Standard planet orbit mode
       sceneOriginRef.current.copy(bodyPosition(renderedPlanet, simDate));
 
-      // Gentle cinematic auto-orbit; resumes after the camera has been idle for a moment
       if (
         !isDraggingRef.current &&
         !hoveredPlaceId &&
         !hoveredPlanet &&
+        !selectedLandmarkId &&
         controlsRef.current &&
         performance.now() - lastUserInteractionRef.current > CINEMATIC_IDLE_MS
       ) {
@@ -1611,9 +1799,23 @@ function GlobeScene({
       }
     }
 
-    // Dynamic near plane proportional to current reference radius for maximum depth precision
-    const refRadius = planetRadiusScene(renderedPlanet);
-    const desiredNear = Math.max(0.004, refRadius * 0.025);
+    // Dynamic near plane proportional to nearest surface distance for crisp 24-bit depth buffer
+    const sunSurfaceDist = Math.max(
+      0.01,
+      sceneOriginRef.current.distanceTo(tmpVecA.set(0, 0, 0)) - SUN_RADIUS_SCENE
+    );
+    const activeSurfaceDist =
+      hudNearestBody === 'SUN'
+        ? sunSurfaceDist
+        : Math.max(
+            0.01,
+            camera.position.length() - planetRadiusScene(renderedPlanet)
+          );
+    const desiredNear = THREE.MathUtils.clamp(
+      Math.min(activeSurfaceDist, sunSurfaceDist) * 0.12,
+      0.03,
+      40
+    );
     if (camera instanceof THREE.PerspectiveCamera) {
       if (Math.abs(camera.near - desiredNear) / camera.near > 0.08) {
         camera.near = desiredNear;
@@ -1671,15 +1873,27 @@ function GlobeScene({
         0;
       const sunBearingDeltaDeg = bearingOf(sunRelX, sunRelZ);
 
-      // Foreground orbited sphere occlusion test
-      const occluderR = planetRadiusScene(renderedPlanet) * 1.03;
-      const occluderGrp = planetGroupRefs.current[renderedPlanet];
-      const occX = occluderGrp ? occluderGrp.position.x : 0;
-      const occY = occluderGrp ? occluderGrp.position.y : 0;
-      const occZ = occluderGrp ? occluderGrp.position.z : 0;
-      const cx = occX - camera.position.x;
-      const cy = occY - camera.position.y;
-      const cz = occZ - camera.position.z;
+      // Helper: ray-sphere test from camera toward a target point at distance `dist`
+      const isSphereOccluded = (
+        dirX: number,
+        dirY: number,
+        dirZ: number,
+        targetDist: number,
+        ox: number,
+        oy: number,
+        oz: number,
+        rad: number
+      ): boolean => {
+        const cx = ox - camera.position.x;
+        const cy = oy - camera.position.y;
+        const cz = oz - camera.position.z;
+        const tHit = cx * dirX + cy * dirY + cz * dirZ;
+        if (tHit > 0 && tHit < targetDist) {
+          const perpSq = cx * cx + cy * cy + cz * cz - tHit * tHit;
+          if (perpSq < rad * rad) return true;
+        }
+        return false;
+      };
 
       const projections: SpatialPlanetProjection[] = PLANET_CATALOG.map((p) => {
         const grp = planetGroupRefs.current[p.id];
@@ -1700,16 +1914,32 @@ function GlobeScene({
         const inViewport =
           inFront && sx >= margin && sx <= size.width - margin && sy >= margin && sy <= size.height - margin;
 
-        // Ray-sphere test against orbited planet so markers behind it fade out cleanly
-        let occluded = false;
-        if (p.id !== renderedPlanet) {
-          const dirX = rx / dist;
-          const dirY = ry / dist;
-          const dirZ = rz / dist;
-          const tHit = cx * dirX + cy * dirY + cz * dirZ;
-          if (tHit > 0 && tHit < dist) {
-            const perpSq = cx * cx + cy * cy + cz * cz - tHit * tHit;
-            if (perpSq < occluderR * occluderR) occluded = true;
+        // Occlude against the Sun AND against every foreground planet closer than `dist`
+        const dirX = rx / dist;
+        const dirY = ry / dist;
+        const dirZ = rz / dist;
+        let occluded = isSphereOccluded(
+          dirX,
+          dirY,
+          dirZ,
+          dist,
+          sunRelX,
+          sunRelY,
+          sunRelZ,
+          SUN_RADIUS_SCENE * 1.01
+        );
+        if (!occluded) {
+          for (let j = 0; j < PLANET_CATALOG.length; j++) {
+            const other = PLANET_CATALOG[j];
+            if (other.id === p.id) continue;
+            const oGrp = planetGroupRefs.current[other.id];
+            const ox = oGrp ? oGrp.position.x : bodyPosition(other.id, simDate).x - origin.x;
+            const oy = oGrp ? oGrp.position.y : bodyPosition(other.id, simDate).y - origin.y;
+            const oz = oGrp ? oGrp.position.z : bodyPosition(other.id, simDate).z - origin.z;
+            if (isSphereOccluded(dirX, dirY, dirZ, dist, ox, oy, oz, planetRadiusScene(other.id) * 1.02)) {
+              occluded = true;
+              break;
+            }
           }
         }
 
@@ -1732,14 +1962,23 @@ function GlobeScene({
         width: size.width,
         height: size.height,
         activePlanet: renderedPlanet,
-        isTraveling: flightStartRef.current !== null,
-        travelTargetId: flightStartRef.current !== null ? flightTargetRef.current : null,
+        navMode: navModeRef.current,
+        isTraveling: navModeRef.current === 'cruise',
+        travelTargetId: navModeRef.current === 'cruise' ? flightTargetRef.current : null,
         playerPositionAu: {
           x: sceneOriginRef.current.x / SCENE_UNITS_PER_AU,
           y: sceneOriginRef.current.z / SCENE_UNITS_PER_AU,
         },
         sunBearingDeltaDeg,
         sunInFront,
+        speedText: hudSpeedText,
+        distanceRemainingAu: hudDistRemAu,
+        etaSeconds: hudEtaSec,
+        throttleMultiplier: cruiseThrottleRef.current,
+        nearestBodyId: hudNearestBody,
+        nearestBodyDistText: hudNearestDistText,
+        canCaptureOrbit: hudCanCapture,
+        progress: hudProgress,
         planets: projections,
       });
     }
@@ -1768,7 +2007,7 @@ function GlobeScene({
 
   return (
     <>
-      <color attach="background" args={['#05080d']} />
+      <color attach="background" args={['#020408']} />
       <SpectralStarfield />
 
       {/* Physical Sun photosphere + corona + outer-system optical glare */}
@@ -1836,17 +2075,27 @@ function GlobeScene({
             }}
           >
             <ProceduralPlanet bodyId={planet.id} sunDir={planetSunDirs[planet.id]} />
+            <PlanetaryAtmospherePins
+              bodyId={planet.id}
+              sunDir={planetSunDirs[planet.id]}
+              visible={navMode === 'orbit' && renderedPlanet === planet.id && !warping}
+              selectedLandmarkId={selectedLandmarkId}
+              onSelectLandmark={(lm) => {
+                onSelectLandmark?.(lm);
+                landmarkGoalDirRef.current = new THREE.Vector3(...lm.localDir).normalize();
+              }}
+            />
             <PlanetaryMoons
               bodyId={planet.id}
               sunDir={planetSunDirs[planet.id]}
               isOrbited={renderedPlanet === planet.id}
-              landed={!warping}
+              landed={navMode === 'orbit' && !warping}
             />
           </group>
         )
       )}
 
-      {/* Disabled during the travel cinematic (locked shot); re-enabled for orbit on arrival */}
+      {/* Disabled during cruise & free flight so custom free-look / 6-DOF steering never fights it */}
       <OrbitControls
         ref={controlsRef}
         enablePan={false}
@@ -1856,13 +2105,11 @@ function GlobeScene({
         zoomSpeed={0.68}
         minDistance={planetRadiusScene(renderedPlanet) * 1.18}
         maxDistance={Math.max(planetCameraDistance(renderedPlanet) * 120, SCENE_UNITS_PER_AU * 45)}
-        enabled={!transitionTargetId && !warping}
+        enabled={!transitionTargetId && navMode === 'orbit'}
         onStart={() => {
           isDraggingRef.current = true;
           lastUserInteractionRef.current = performance.now();
-          if (flightStartRef.current !== null) {
-            userRotatedDuringFlightRef.current = true;
-          }
+          landmarkGoalDirRef.current = null;
         }}
         onEnd={() => {
           isDraggingRef.current = false;
@@ -1878,7 +2125,7 @@ export function GlobeCanvas(props: GlobeCanvasProps) {
     <Canvas
       frameloop={props.isActive ? 'always' : 'never'}
       dpr={[1, 2]}
-      camera={{ fov: 42, near: 0.03, far: 3_000_000 }}
+      camera={{ fov: 42, near: 0.03, far: 5_000_000 }}
       gl={{
         antialias: true,
         powerPreference: 'high-performance',
