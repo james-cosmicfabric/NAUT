@@ -84,7 +84,8 @@ const planetCameraDistance = (bodyId: PlanetId) => planetRadiusScene(bodyId) * 5
 
 /** How long (ms) the camera must be left alone before the cinematic auto-orbit resumes. */
 const CINEMATIC_IDLE_MS = 3000;
-const FLIGHT_AIM_SECONDS = 1.6;
+/** Seconds over which the camera pivots toward its destination while flying. */
+const FLIGHT_TURN_SECONDS = 1.2;
 const FLIGHT_MIN_TRANSIT_SECONDS = 4.0;
 const FLIGHT_MAX_SPEED_AU_PER_SECOND = 8;
 const FLIGHT_ACCELERATION_AU_PER_SECOND_SQUARED = 2;
@@ -1502,74 +1503,73 @@ function GlobeScene({
         onTransitionComplete(targetPlace);
       }
     } else if (flightStartRef.current !== null) {
-      // 2. Turn the camera at fixed range toward the destination, then follow the
-      //    real heliocentric vector with a single 10%-to-peak-to-10% motion curve.
+      // 2. Liftoff and travel start at the exact same time: the camera advances
+      //    along the real heliocentric vector while smoothly pivoting toward the
+      //    destination (a single 10%-to-peak-to-10% motion curve, never pausing).
       const elapsedSeconds = Math.max(0, (performance.now() - flightStartRef.current) / 1000);
       const targetId = flightTargetRef.current;
       const originHelio = flightOriginHelioRef.current;
       const targetHelio = flightTargetHelioRef.current;
       const profile = flightProfileRef.current;
-      const aimProgress = THREE.MathUtils.clamp(elapsedSeconds / FLIGHT_AIM_SECONDS, 0, 1);
 
-      if (elapsedSeconds < FLIGHT_AIM_SECONDS) {
-        // Rotate from the player's current orbital bearing without changing range.
-        const ease = easeInOutCubic(aimProgress);
-        sceneOriginRef.current.copy(originHelio);
-        const targetScenePos = flightVecC.copy(targetHelio).sub(originHelio);
+      if (elapsedSeconds < profile.totalSeconds) {
+        // Camera and sound use the same integrated speed envelope; distance is
+        // therefore exact and the peak always lands at the vector midpoint.
+        const sample = sampleFlightProfile(profile, elapsedSeconds);
+        sceneOriginRef.current.lerpVectors(originHelio, targetHelio, sample.progress);
+        const targetScenePos = flightVecC.copy(targetHelio).sub(sceneOriginRef.current);
+        const cameraDistance = THREE.MathUtils.lerp(
+          flightCameraDistanceRef.current,
+          flightTargetCameraDistanceRef.current,
+          sample.progress
+        );
+
+        // Blend the camera bearing from its launch direction toward the destination
+        // over the first stretch of the flight, so liftoff and travel coincide
+        // without an abrupt view flip.
+        const turnEase = easeInOutCubic(
+          THREE.MathUtils.clamp(elapsedSeconds / FLIGHT_TURN_SECONDS, 0, 1)
+        );
         const startDir = tmpVecA.copy(flightStartCameraPosRef.current).normalize();
-        const turnDir = tmpVecB.copy(startDir).lerp(flightTransitViewDirRef.current, ease).normalize();
-        camera.position.copy(turnDir).multiplyScalar(flightCameraDistanceRef.current);
-        camera.lookAt(tmpVecB.copy(targetScenePos).multiplyScalar(ease));
-        onFlightSpeedRef?.current?.(0);
+        const destDir = tmpVecB.copy(targetScenePos).normalize();
+        const bearing = tmpVecC.copy(startDir).lerp(destDir, turnEase).normalize();
+
+        camera.position.copy(bearing).multiplyScalar(cameraDistance);
+        camera.lookAt(tmpVecA.copy(camera.position).addScaledVector(bearing, 1));
+
+        const cameraHeliocentric = flightVecA.copy(sceneOriginRef.current).add(camera.position);
+        const sunDistance = cameraHeliocentric.length();
+        const solarPass = 1 - THREE.MathUtils.smoothstep(
+          sunDistance,
+          SUN_RADIUS_SCENE * 1.05,
+          SUN_RADIUS_SCENE * 1.85
+        );
+        onFlightSpeedRef?.current?.(
+          THREE.MathUtils.clamp(
+            sample.speedAuPerSecond / Math.max(1e-8, profile.peakSpeedAuPerSecond),
+            0,
+            1
+          ),
+          solarPass
+        );
       } else {
-        const transitElapsed = elapsedSeconds - FLIGHT_AIM_SECONDS;
-        if (transitElapsed < profile.totalSeconds) {
-          // Camera and sound use the same integrated speed envelope; distance is
-          // therefore exact and the peak always lands at the vector midpoint.
-          const sample = sampleFlightProfile(profile, transitElapsed);
-          sceneOriginRef.current.lerpVectors(originHelio, targetHelio, sample.progress);
-          const targetScenePos = flightVecC.copy(targetHelio).sub(sceneOriginRef.current);
-          const cameraDistance = THREE.MathUtils.lerp(
-            flightCameraDistanceRef.current,
-            flightTargetCameraDistanceRef.current,
-            sample.progress
+        sceneOriginRef.current.copy(targetHelio);
+        camera.position
+          .copy(flightTransitViewDirRef.current)
+          .multiplyScalar(flightTargetCameraDistanceRef.current);
+        camera.lookAt(0, 0, 0);
+        onFlightSpeedRef?.current?.(FLIGHT_SPEED_FLOOR * 0.12);
+        flightStartRef.current = null;
+        if (controlsRef.current) {
+          controlsRef.current.target.set(0, 0, 0);
+          controlsRef.current.minDistance = planetRadiusScene(targetId) * 1.18;
+          controlsRef.current.maxDistance = Math.max(
+            planetCameraDistance(targetId) * 120,
+            SCENE_UNITS_PER_AU * 45
           );
-          camera.position.copy(flightTransitViewDirRef.current).multiplyScalar(cameraDistance);
-          camera.lookAt(targetScenePos);
-          const cameraHeliocentric = flightVecA.copy(sceneOriginRef.current).add(camera.position);
-          const sunDistance = cameraHeliocentric.length();
-          const solarPass = 1 - THREE.MathUtils.smoothstep(
-            sunDistance,
-            SUN_RADIUS_SCENE * 1.05,
-            SUN_RADIUS_SCENE * 1.85
-          );
-          onFlightSpeedRef?.current?.(
-            THREE.MathUtils.clamp(
-              sample.speedAuPerSecond / Math.max(1e-8, profile.peakSpeedAuPerSecond),
-              0,
-              1
-            ),
-            solarPass
-          );
-        } else {
-          sceneOriginRef.current.copy(targetHelio);
-          camera.position
-            .copy(flightTransitViewDirRef.current)
-            .multiplyScalar(flightTargetCameraDistanceRef.current);
-          camera.lookAt(0, 0, 0);
-          onFlightSpeedRef?.current?.(FLIGHT_SPEED_FLOOR * 0.12);
-          flightStartRef.current = null;
-          if (controlsRef.current) {
-            controlsRef.current.target.set(0, 0, 0);
-            controlsRef.current.minDistance = planetRadiusScene(targetId) * 1.18;
-            controlsRef.current.maxDistance = Math.max(
-              planetCameraDistance(targetId) * 120,
-              SCENE_UNITS_PER_AU * 45
-            );
-            controlsRef.current.update();
-          }
-          onWarpStateChange?.(false);
+          controlsRef.current.update();
         }
+        onWarpStateChange?.(false);
       }
     } else if (focusPlaceId && !hoveredPlaceId && renderedPlanet === 'EARTH') {
       // 3. Smooth hover pan to a documented node on Earth
