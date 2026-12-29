@@ -1,6 +1,11 @@
-import { ArrowLeft, Compass, Radio, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Compass, FastForward, Radio, Rewind, ShieldAlert } from 'lucide-react';
 import { formatCoordinates } from '../../data/placeRegistry';
 import type { IssTelemetryState } from '../../services/issOrbitalService';
+import {
+  snapSimToLive,
+  stepSimRate,
+  useSimClockSnapshot,
+} from '../../services/simulationClock';
 import {
   CYCLE_DURATION_SEC,
   ISS_EVA_PRESETS,
@@ -39,6 +44,7 @@ export function SpaceStationHUD({
   onTriggerAirlock,
   onExitToEarthOrbit,
 }: SpaceStationHUDProps) {
+  const simClock = useSimClockSnapshot();
   const {
     telemetry,
     compartmentLabel,
@@ -175,8 +181,8 @@ export function SpaceStationHUD({
       )}
 
       {/* Bottom-Center ISS Telemetry, Mode-Gated Quick-Float Presets & Exit */}
-      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 max-w-[780px] w-[calc(100%-2rem)] animate-naut-fade">
-        <div className="naut-glass rounded-2xl px-4 py-2.5 border-[#7dd3fc]/30 space-y-2">
+      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 max-w-[780px] w-[calc(100%-2rem)]">
+        <div className="naut-glass rounded-2xl px-4 py-2.5 border-[#7dd3fc]/30 space-y-2 animate-naut-fade">
           {/* Top row: Station identity, compartment, live tracking stats */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-[0.12em] uppercase">
@@ -191,17 +197,59 @@ export function SpaceStationHUD({
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onExitToEarthOrbit();
-              }}
-              className="shrink-0 rounded-lg bg-[#2f625c]/80 hover:bg-[#3a7a72] transition-colors px-2.5 py-1 font-mono text-[9.5px] tracking-[0.08em] uppercase text-[#f4f1ea] flex items-center gap-1.5"
-            >
-              <ArrowLeft className="w-3 h-3" />
-              <span>Earth Orbit</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="hidden sm:flex items-center gap-0.5 rounded-lg border border-white/15 bg-black/35 px-1 py-0.5 font-mono text-[8.5px]">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    snapSimToLive();
+                  }}
+                  title="Snap to live real time"
+                  className={`px-1.5 py-0.5 rounded ${
+                    simClock.isLive ? 'text-[#6ee7b7]' : 'text-[#b9b4aa] hover:text-[#6ee7b7]'
+                  }`}
+                >
+                  ●
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    stepSimRate(-1);
+                  }}
+                  aria-label="Slow down or rewind time"
+                  className="p-0.5 text-[#d8d3c8] hover:text-white"
+                >
+                  <Rewind className="w-2.5 h-2.5" />
+                </button>
+                <span className="px-1 text-[#f4f1ea] tabular-nums whitespace-nowrap min-w-[54px] text-center">
+                  {simClock.rateLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    stepSimRate(1);
+                  }}
+                  aria-label="Speed up time"
+                  className="p-0.5 text-[#d8d3c8] hover:text-white"
+                >
+                  <FastForward className="w-2.5 h-2.5" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onExitToEarthOrbit();
+                }}
+                className="shrink-0 rounded-lg bg-[#2f625c]/80 hover:bg-[#3a7a72] transition-colors px-2.5 py-1 font-mono text-[9.5px] tracking-[0.08em] uppercase text-[#f4f1ea] flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3 h-3" />
+                <span>Earth Orbit</span>
+              </button>
+            </div>
           </div>
 
           {/* Middle row: Live geodetic & orbital metrics */}

@@ -17,8 +17,15 @@ import { ambientAudio } from '../../services/ambientAudioEngine';
 import { GlobeCanvas, type SpatialFrameData } from './GlobeCanvas';
 import { PLANET_BY_ID, PLANET_CATALOG, PlanetId } from './PlanetRenderer';
 import { SolarMinimap } from './SolarMinimap';
+import { TimeWarpBar } from './TimeWarpBar';
 import type { SolarNavMode } from './solarFlightEngine';
 import type { PlanetaryLandmark } from './SolarExplorationLayers';
+import {
+  snapSimToLive,
+  stepSimRate,
+  toggleSimPaused,
+  useSimClockSnapshot,
+} from '../../services/simulationClock';
 import {
   computeIssStateAt,
   startIssTracking,
@@ -94,6 +101,8 @@ export function GlobeView({
   const [focusPlaceId, setFocusPlaceId] = useState<PlaceId | null>(null);
   const [transitionTargetId, setTransitionTargetId] = useState<PlaceId | null>(null);
   const [activePlanet, setActivePlanet] = useState<PlanetId>('EARTH');
+  const [planetTravelSeq, setPlanetTravelSeq] = useState(0);
+  const [overviewSeq, setOverviewSeq] = useState(0);
   const [issSelected, setIssSelected] = useState(false);
   const [issTravelSeq, setIssTravelSeq] = useState(0);
   const [issExitSeq, setIssExitSeq] = useState(0);
@@ -115,7 +124,9 @@ export function GlobeView({
   const [hoveredPlanet, setHoveredPlanet] = useState<{ name: string; au: number } | null>(null);
   const [hoveredSkyId, setHoveredSkyId] = useState<PlanetId | null>(null);
   const [toast, setToast] = useState<UnmappedToast | null>(null);
-  const [utcNow, setUtcNow] = useState(() => new Date());
+  const simClock = useSimClockSnapshot();
+  const simDate = useMemo(() => new Date(simClock.simTimeMs), [simClock.simTimeMs]);
+  const utcNow = simDate;
   const [playerPositionAu, setPlayerPositionAu] = useState<{ x: number; y: number } | null>(null);
   const lastPlayerPositionUpdateRef = useRef(0);
 
@@ -236,7 +247,7 @@ export function GlobeView({
       setActivePlanet(id);
       return;
     }
-    if (id === activePlanet) {
+    if (id === activePlanet && navMode !== 'overview') {
       if (isWarping) {
         setInstantJumpSeq((s) => s + 1);
       }
@@ -247,6 +258,7 @@ export function GlobeView({
     setFocusPlaceId(null);
     setHoveredSkyId(null);
     setActivePlanet(id);
+    setPlanetTravelSeq((s) => s + 1);
   };
 
   const handleTeleportIss = () => {
@@ -294,10 +306,28 @@ export function GlobeView({
     }
   }, [isActive]);
 
+  // Keyboard shortcuts for NASA Eyes time-warp controls: [ slower, ] faster, P pause, L live
   useEffect(() => {
-    const id = window.setInterval(() => setUtcNow(new Date()), 30000);
-    return () => window.clearInterval(id);
-  }, []);
+    if (!isActive || transitionTargetId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === 'BracketLeft') {
+        e.preventDefault();
+        stepSimRate(-1);
+      } else if (e.code === 'BracketRight') {
+        e.preventDefault();
+        stepSimRate(1);
+      } else if (e.code === 'KeyP') {
+        e.preventDefault();
+        toggleSimPaused();
+      } else if (e.code === 'KeyL') {
+        e.preventDefault();
+        snapSimToLive();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isActive, transitionTargetId]);
 
   // Direct 60fps DOM update callback for in-viewport sky reticles & ecliptic bearing ribbon
   useEffect(() => {
@@ -347,10 +377,11 @@ export function GlobeView({
           ? x < 340 && y > data.height - 320
           : x < 190 && y > data.height - 80);
 
+      const isOverview = data.navMode === 'overview';
       const visibleCandidates = data.planets
         .filter((p) => {
           const isTransitTarget = data.isTraveling && data.travelTargetId === p.id;
-          return (p.id !== data.activePlanet || isTransitTarget) && p.inViewport && !p.occluded && !inHudZone(p.sx, p.sy);
+          return (isOverview || p.id !== data.activePlanet || isTransitTarget) && p.inViewport && !p.occluded && !inHudZone(p.sx, p.sy);
         })
         .sort((a, b) => a.sy - b.sy);
 
@@ -400,7 +431,7 @@ export function GlobeView({
       const ribbonCandidates = data.planets
         .filter((p) => {
           const isTransitTarget = data.isTraveling && data.travelTargetId === p.id;
-          return (p.id !== data.activePlanet || isTransitTarget) && Math.abs(p.bearingDeltaDeg) <= 86;
+          return (isOverview || p.id !== data.activePlanet || isTransitTarget) && Math.abs(p.bearingDeltaDeg) <= 86;
         })
         .sort((a, b) => {
           const aHov = activeHovSky === a.id || activeHovTel === a.id || (data.isTraveling && data.travelTargetId === a.id) ? 1 : 0;
@@ -422,7 +453,7 @@ export function GlobeView({
 
       // 3. Apply transforms & opacities to each planet's sky marker, leader line, and ribbon pip
       for (const p of data.planets) {
-        const isCurrent = p.id === data.activePlanet;
+        const isCurrent = !isOverview && p.id === data.activePlanet;
         const isTransitTarget = data.isTraveling && data.travelTargetId === p.id;
         const isHov = activeHovSky === p.id || activeHovTel === p.id || isTransitTarget;
 
@@ -472,9 +503,9 @@ export function GlobeView({
         }
       }
 
-      // 4. Update live ISS 3D sky reticle & top bearing ribbon pip
+      // 4. Update live ISS 3D sky reticle & top bearing ribbon pip (hidden inside station & overview)
       const issData = data.iss;
-      const hideIssMarker = data.navMode === 'station' || !issData;
+      const hideIssMarker = data.navMode === 'station' || data.navMode === 'overview' || !issData;
       if (skyIssMarkerRef.current) {
         const showSkyIss =
           !hideIssMarker &&
@@ -601,6 +632,8 @@ export function GlobeView({
         showWeatherLayer={showWeatherLayer}
         isActive={isActive}
         activePlanet={activePlanet}
+        planetTravelSeq={planetTravelSeq}
+        overviewSeq={overviewSeq}
         issSelected={issSelected}
         issTravelSeq={issTravelSeq}
         issExitSeq={issExitSeq}
@@ -1061,9 +1094,30 @@ export function GlobeView({
                 title="Toggle between live Sun distance (r) and mean semi-major axis (a)"
                 className="rounded border border-[#8dc2b5]/35 bg-[#8dc2b5]/10 px-1.5 py-[1px] text-[8px] text-[#a9d5cb] hover:bg-[#8dc2b5]/20 transition-colors"
               >
-                {distanceMetric === 'r' ? 'r LIVE' : 'a MEAN'}
+                {distanceMetric === 'r' ? (simClock.isLive ? 'r LIVE' : 'r SIM') : 'a MEAN'}
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setIssSelected(false);
+                setToast(null);
+                setSelectedLandmark(null);
+                setOverviewSeq((s) => s + 1);
+              }}
+              className={`mt-1.5 w-full flex items-center justify-between gap-2 rounded px-2 py-1 text-left font-mono text-[9px] tracking-[0.12em] uppercase transition-colors cursor-pointer ${
+                navMode === 'overview'
+                  ? 'bg-[#ffd58a]/18 border border-[#ffd58a]/50 text-[#ffd58a]'
+                  : 'bg-white/[0.04] border border-[#f2ede2]/12 text-[#f4f1ea]/90 hover:border-[#ffd58a]/45 hover:bg-white/[0.08]'
+              }`}
+            >
+              <span>Solar System</span>
+              <span className="text-[8px] text-[#b9b4aa]">
+                {navMode === 'overview' ? 'ACTIVE' : 'OVERVIEW'}
+              </span>
+            </button>
 
             <div className="mt-1.5 mb-0.5 flex items-center justify-between font-mono text-[7.5px] tracking-[0.14em] text-[#b9b4aa]/60 uppercase">
               <span>Planets (8)</span>
@@ -1229,6 +1283,7 @@ export function GlobeView({
             activePlanet={activePlanet}
             playerPositionAu={playerPositionAu}
             isTraveling={isWarping}
+            isLive={simClock.isLive}
             audioEnabled={audioEnabled}
             onToggleAudio={onToggleAudio}
             onSelectPlanet={handleTeleportPlanet}
@@ -1282,12 +1337,19 @@ export function GlobeView({
         />
       ) : (
       <div
-        className={`absolute bottom-6 left-1/2 -translate-x-1/2 max-w-[680px] w-[calc(100%-3rem)] transition-opacity duration-500 flex flex-col items-center gap-2 ${
+        className={`pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 max-w-[680px] w-[calc(100%-3rem)] transition-opacity duration-500 flex flex-col items-center gap-1.5 ${
           transitionTargetId ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
-        {navMode !== 'orbit' ? (
-          <div className="w-full max-w-[540px] naut-glass rounded-2xl px-4 py-3 border-[#8dc2b5]/35 space-y-2 animate-naut-fade">
+        {navMode === 'overview' ? (
+          <div className="w-full flex flex-col items-center gap-1.5">
+            <div className="pointer-events-auto naut-glass-subtle rounded-full px-3.5 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase text-[#ffd58a]">
+              <span>Heliocentric Overview · Click any planet to travel</span>
+            </div>
+            <TimeWarpBar snapshot={simClock} />
+          </div>
+        ) : navMode !== 'orbit' ? (
+          <div className="pointer-events-auto w-full max-w-[540px] naut-glass rounded-2xl px-4 py-3 border-[#8dc2b5]/35 space-y-2 animate-naut-fade">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.14em] uppercase text-[#f4f1ea]">
                 <span className="inline-block w-2 h-2 rounded-full bg-[#8dc2b5] animate-pulse" />
@@ -1365,42 +1427,46 @@ export function GlobeView({
             </div>
           </div>
         ) : activePlanet === 'EARTH' ? (
-          <button
-            type="button"
-            onClick={() => setShowWeatherLayer((v) => !v)}
-            aria-pressed={showWeatherLayer}
-            title="Toggle live global cloud & precipitation layer"
-            className={`naut-glass-subtle hover:border-[#8dc2b5]/45 transition-colors rounded-full px-3.5 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase ${
-              showWeatherLayer ? 'text-[#d9f0ea]' : 'text-[#b9b4aa]/65'
-            }`}
-          >
-            <Cloud className={`w-3 h-3 ${showWeatherLayer ? 'text-[#8dc2b5]' : 'text-[#b9b4aa]/45'}`} />
-            <span
-              className="inline-block w-1.5 h-1.5 rounded-full"
-              style={{
-                backgroundColor: !showWeatherLayer
-                  ? '#6b7280'
-                  : globalSnapshot?.isLive
-                    ? '#7dd3c2'
-                    : '#e4b363',
-              }}
-            />
-            <span>
-              Global Cloud &amp; Precip ·{' '}
-              {globalSnapshot ? (globalSnapshot.isLive ? 'LIVE' : 'BASELINE') : 'SYNCING'}
-            </span>
-            {globalSnapshot && (
-              <>
-                <span className="opacity-35">·</span>
-                <span className="text-[#b9b4aa]/75 tabular-nums">{globalSnapshot.observedAtUtc}</span>
-              </>
-            )}
-            <span className="ml-0.5 text-[8px] px-1.5 py-[1px] rounded bg-white/10">
-              {showWeatherLayer ? 'ON' : 'OFF'}
-            </span>
-          </button>
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowWeatherLayer((v) => !v)}
+              aria-pressed={showWeatherLayer}
+              title="Toggle live global cloud & precipitation layer"
+              className={`pointer-events-auto naut-glass-subtle hover:border-[#8dc2b5]/45 transition-colors rounded-full px-3.5 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase ${
+                showWeatherLayer ? 'text-[#d9f0ea]' : 'text-[#b9b4aa]/65'
+              }`}
+            >
+              <Cloud className={`w-3 h-3 ${showWeatherLayer ? 'text-[#8dc2b5]' : 'text-[#b9b4aa]/45'}`} />
+              <span
+                className="inline-block w-1.5 h-1.5 rounded-full"
+                style={{
+                  backgroundColor: !showWeatherLayer
+                    ? '#6b7280'
+                    : globalSnapshot?.isLive
+                      ? '#7dd3c2'
+                      : '#e4b363',
+                }}
+              />
+              <span>
+                Global Cloud &amp; Precip ·{' '}
+                {globalSnapshot ? (globalSnapshot.isLive ? 'LIVE' : 'BASELINE') : 'SYNCING'}
+              </span>
+              {globalSnapshot && (
+                <>
+                  <span className="opacity-35">·</span>
+                  <span className="text-[#b9b4aa]/75 tabular-nums">{globalSnapshot.observedAtUtc}</span>
+                </>
+              )}
+              <span className="ml-0.5 text-[8px] px-1.5 py-[1px] rounded bg-white/10">
+                {showWeatherLayer ? 'ON' : 'OFF'}
+              </span>
+            </button>
+            <TimeWarpBar snapshot={simClock} />
+          </div>
         ) : (
-          <div className="w-full naut-glass rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 animate-naut-fade">
+          <div className="w-full flex flex-col items-center gap-1.5">
+          <div className="pointer-events-auto w-full naut-glass rounded-xl px-4 py-2 flex items-center justify-between gap-4 animate-naut-fade">
             <div className="min-w-0">
               <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.12em] text-[#f4f1ea] flex-wrap">
                 <span
@@ -1444,6 +1510,8 @@ export function GlobeView({
               <ArrowLeft className="w-3 h-3" />
               <span>Return to Earth</span>
             </button>
+          </div>
+          <TimeWarpBar snapshot={simClock} />
           </div>
         )}
       </div>
@@ -1543,7 +1611,10 @@ export function GlobeView({
                 <strong className="text-[#ffd58a] font-medium">Scale Disclosure:</strong> In 3D space, heliocentric distances and body equatorial radii share one linear scale (1 AU ≈ 23,455 Earth radii). On the 2D Solar Map, orbits are to scale while planet marker diameters are exaggerated for readability.
               </p>
               <p>
-                <strong className="text-[#f4f1ea] font-medium">Definitions &amp; Caveats:</strong> <code>r</code> denotes instantaneous live Sun distance; <code>a</code> denotes mean semi-major axis. Pluto is separated as an IAU dwarf planet. Neptune &amp; Uranus banding uses artistic Voyager-enhanced contrast.
+                <strong className="text-[#f4f1ea] font-medium">NASA/JPL NSSDCA Calibration:</strong> Planetary axial obliquities, signed sidereal rotation periods (including retrograde spins on Venus, Uranus, and Pluto), orbital periods, and 26 featured moon periods/inclinations follow NASA/JPL fact-sheet elements. Mars includes the Perseverance Rover landing site in Jezero Crater (18.44°N, 77.45°E).
+              </p>
+              <p>
+                <strong className="text-[#a9d5cb] font-medium">Time-Lapse Simulation:</strong> Drag the bottom curved arc dial (or press <code>[</code> / <code>]</code>, <code>P</code>, <code>L</code>) from <code>-1 YR/S</code> to <code>+1 YR/S</code> to watch real Keplerian orbits, dynamic motion-wake growth trails, moon cycles, and Earth&apos;s seasons evolve live.
               </p>
             </div>
           </div>

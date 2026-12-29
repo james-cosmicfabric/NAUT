@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { planetPosition } from '../../services/solarEphemeris';
@@ -25,6 +25,12 @@ export interface PlanetCatalogEntry {
   semiMajorAxisAu: number;
   eccentricity: number;
   inclinationDeg: number;
+  /** NASA/JPL NSSDCA axial obliquity to orbit in degrees. */
+  axialTiltDeg: number;
+  /** NASA/JPL NSSDCA sidereal rotation period in hours (negative = retrograde). */
+  rotationPeriodHours: number;
+  /** NASA/JPL NSSDCA orbital period in Earth days. */
+  orbitalPeriodDays: number;
   /** Presentation-only lighting falloff input; never used for position or body size. */
   visualSunDist: number;
   color: string;
@@ -37,7 +43,15 @@ export interface PlanetCatalogEntry {
   /** Equatorial radius used for scale-accurate solar-system geometry. */
   equatorialRadiusKm: number;
   soundscapeBasis: string;
-  moons?: Array<{ name: string; orbitRadii: number; radiusRatio: number; color: string }>;
+  moons?: Array<{
+    name: string;
+    orbitRadii: number;
+    radiusRatio: number;
+    color: string;
+    /** NASA/JPL sidereal orbital period in Earth days (negative = retrograde). */
+    periodDays: number;
+    inclinationDeg?: number;
+  }>;
 }
 
 /** AU and body radii share one linear physical scale normalized to Earth radius = 1.0. */
@@ -66,6 +80,9 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     semiMajorAxisAu: 0.3871,
     eccentricity: 0.2056,
     inclinationDeg: 7.00,
+    axialTiltDeg: 0.034,
+    rotationPeriodHours: 1407.6,
+    orbitalPeriodDays: 87.97,
     visualSunDist: scaleAuToVisualSunDist(0.39),
     color: '#cfc6b8',
     atmosphereLabel: 'Exosphere <10⁻¹⁴ bar · −180°C to +430°C diurnal swing',
@@ -84,6 +101,9 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     semiMajorAxisAu: 0.7233,
     eccentricity: 0.0068,
     inclinationDeg: 3.39,
+    axialTiltDeg: 177.36,
+    rotationPeriodHours: -5832.5,
+    orbitalPeriodDays: 224.70,
     visualSunDist: scaleAuToVisualSunDist(0.72),
     color: '#e0b98a',
     atmosphereLabel: '92 bar CO₂ / H₂SO₄ clouds · 464°C surface · 360 km/h super-rotation',
@@ -102,6 +122,9 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     semiMajorAxisAu: 1.0000,
     eccentricity: 0.0167,
     inclinationDeg: 0.00,
+    axialTiltDeg: 23.44,
+    rotationPeriodHours: 23.9345,
+    orbitalPeriodDays: 365.256,
     visualSunDist: scaleAuToVisualSunDist(1.0),
     color: '#7db5d8',
     atmosphereLabel: '1,013 hPa N₂/O₂ · 15°C mean · Liquid water cycle',
@@ -110,7 +133,7 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     haloStrength: 0.75,
     equatorialRadiusKm: 6378.1366,
     soundscapeBasis: 'Earth weather ambience with magnetospheric chorus tones',
-    moons: [{ name: 'Moon', orbitRadii: 60.3, radiusRatio: 0.2724, color: '#c9c8c0' }],
+    moons: [{ name: 'Moon', orbitRadii: 60.27, radiusRatio: 0.2724, color: '#c9c8c0', periodDays: 27.322, inclinationDeg: 5.14 }],
   },
   {
     id: 'MARS',
@@ -121,6 +144,9 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     semiMajorAxisAu: 1.5237,
     eccentricity: 0.0934,
     inclinationDeg: 1.85,
+    axialTiltDeg: 25.19,
+    rotationPeriodHours: 24.6229,
+    orbitalPeriodDays: 686.98,
     visualSunDist: scaleAuToVisualSunDist(1.52),
     color: '#d2835c',
     atmosphereLabel: '6.1 hPa CO₂ · −63°C mean · Dust-devil & katabatic slope winds',
@@ -130,8 +156,8 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     equatorialRadiusKm: 3396.19,
     soundscapeBasis: 'InSight wind and seismic recordings, shaped as a low-pressure atmosphere',
     moons: [
-      { name: 'Phobos', orbitRadii: 2.76, radiusRatio: 0.0032, color: '#928b81' },
-      { name: 'Deimos', orbitRadii: 6.92, radiusRatio: 0.0018, color: '#aaa094' },
+      { name: 'Phobos', orbitRadii: 2.76, radiusRatio: 0.0032, color: '#928b81', periodDays: 0.31891, inclinationDeg: 1.09 },
+      { name: 'Deimos', orbitRadii: 6.91, radiusRatio: 0.0018, color: '#aaa094', periodDays: 1.26244, inclinationDeg: 1.79 },
     ],
   },
   {
@@ -143,6 +169,9 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     semiMajorAxisAu: 5.2029,
     eccentricity: 0.0484,
     inclinationDeg: 1.30,
+    axialTiltDeg: 3.13,
+    rotationPeriodHours: 9.925,
+    orbitalPeriodDays: 4332.59,
     visualSunDist: scaleAuToVisualSunDist(5.2),
     color: '#d9a869',
     atmosphereLabel: 'H₂/He banded jets · −110°C cloud tops · 540 km/h zonal winds',
@@ -150,12 +179,12 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     haloColor: '#e2bd90',
     haloStrength: 0.46,
     equatorialRadiusKm: 71492,
-    soundscapeBasis: 'Voyager / Juno radio-plasma whistlers and auroral emissions',
+    soundscapeBasis: 'Juno radio-plasma whistlers and auroral emissions',
     moons: [
-      { name: 'Io', orbitRadii: 5.91, radiusRatio: 0.286, color: '#dfbd73' },
-      { name: 'Europa', orbitRadii: 9.40, radiusRatio: 0.245, color: '#d9d2be' },
-      { name: 'Ganymede', orbitRadii: 15.0, radiusRatio: 0.413, color: '#8f8171' },
-      { name: 'Callisto', orbitRadii: 26.3, radiusRatio: 0.378, color: '#6f6862' },
+      { name: 'Io', orbitRadii: 5.90, radiusRatio: 0.286, color: '#dfbd73', periodDays: 1.769, inclinationDeg: 0.05 },
+      { name: 'Europa', orbitRadii: 9.39, radiusRatio: 0.245, color: '#d9d2be', periodDays: 3.551, inclinationDeg: 0.47 },
+      { name: 'Ganymede', orbitRadii: 14.97, radiusRatio: 0.413, color: '#8f8171', periodDays: 7.155, inclinationDeg: 0.20 },
+      { name: 'Callisto', orbitRadii: 26.33, radiusRatio: 0.378, color: '#6f6862', periodDays: 16.689, inclinationDeg: 0.19 },
     ],
   },
   {
@@ -167,6 +196,9 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     semiMajorAxisAu: 9.5415,
     eccentricity: 0.0539,
     inclinationDeg: 2.49,
+    axialTiltDeg: 26.73,
+    rotationPeriodHours: 10.656,
+    orbitalPeriodDays: 10759.22,
     visualSunDist: scaleAuToVisualSunDist(9.54),
     color: '#e4c185',
     atmosphereLabel: 'H₂/He + water-ice rings · −140°C · 1,400 km/h equatorial jet',
@@ -177,12 +209,12 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     equatorialRadiusKm: 60268,
     soundscapeBasis: 'Cassini radio emissions and Saturn–Enceladus plasma activity',
     moons: [
-      { name: 'Enceladus', orbitRadii: 3.95, radiusRatio: 0.039, color: '#e1e9e9' },
-      { name: 'Tethys', orbitRadii: 4.89, radiusRatio: 0.083, color: '#b8c2c3' },
-      { name: 'Dione', orbitRadii: 6.26, radiusRatio: 0.088, color: '#b9bdbb' },
-      { name: 'Rhea', orbitRadii: 8.74, radiusRatio: 0.121, color: '#c6c7c1' },
-      { name: 'Titan', orbitRadii: 20.3, radiusRatio: 0.404, color: '#d99b58' },
-      { name: 'Iapetus', orbitRadii: 59.1, radiusRatio: 0.115, color: '#9b8772' },
+      { name: 'Enceladus', orbitRadii: 3.96, radiusRatio: 0.039, color: '#e1e9e9', periodDays: 1.370, inclinationDeg: 0.02 },
+      { name: 'Tethys', orbitRadii: 4.89, radiusRatio: 0.083, color: '#b8c2c3', periodDays: 1.888, inclinationDeg: 1.12 },
+      { name: 'Dione', orbitRadii: 6.27, radiusRatio: 0.088, color: '#b9bdbb', periodDays: 2.737, inclinationDeg: 0.02 },
+      { name: 'Rhea', orbitRadii: 8.75, radiusRatio: 0.121, color: '#c6c7c1', periodDays: 4.518, inclinationDeg: 0.35 },
+      { name: 'Titan', orbitRadii: 20.27, radiusRatio: 0.404, color: '#d99b58', periodDays: 15.945, inclinationDeg: 0.35 },
+      { name: 'Iapetus', orbitRadii: 59.08, radiusRatio: 0.115, color: '#9b8772', periodDays: 79.322, inclinationDeg: 15.47 },
     ],
   },
   {
@@ -194,22 +226,25 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     semiMajorAxisAu: 19.1892,
     eccentricity: 0.0473,
     inclinationDeg: 0.77,
+    axialTiltDeg: 97.77,
+    rotationPeriodHours: -17.24,
+    orbitalPeriodDays: 30688.5,
     visualSunDist: scaleAuToVisualSunDist(19.19),
     color: '#9be4ef',
-    atmosphereLabel: '1.3 bar H₂/He/CH₄ · −197°C · 98° axial tilt, faint ring system',
+    atmosphereLabel: '1.3 bar H₂/He/CH₄ · −197°C · 97.8° axial tilt, faint ring system',
     climateNote: 'Pale cyan methane-tinged ice giant rolling on its side with a faint ring band.',
-    visualNote: 'Subtle artistic methane-band contrast; Voyager 2 visible light appears nearly uniform cyan.',
+    visualNote: 'Subtle artistic methane-band contrast; visible light appears nearly uniform cyan.',
     haloColor: '#8fe3f0',
     haloStrength: 0.35,
     oblateY: 0.977,
     equatorialRadiusKm: 25559,
-    soundscapeBasis: 'Voyager 2 plasma-wave sonification; sparse and distant',
+    soundscapeBasis: 'Interpretive ice-giant plasma-wave sonification; sparse and distant',
     moons: [
-      { name: 'Miranda', orbitRadii: 5.1, radiusRatio: 0.037, color: '#b5b3aa' },
-      { name: 'Ariel', orbitRadii: 7.5, radiusRatio: 0.091, color: '#c9c7bc' },
-      { name: 'Umbriel', orbitRadii: 10.5, radiusRatio: 0.092, color: '#736e68' },
-      { name: 'Titania', orbitRadii: 17.1, radiusRatio: 0.123, color: '#aaa79b' },
-      { name: 'Oberon', orbitRadii: 22.8, radiusRatio: 0.119, color: '#87847c' },
+      { name: 'Miranda', orbitRadii: 5.08, radiusRatio: 0.037, color: '#b5b3aa', periodDays: 1.413, inclinationDeg: 4.23 },
+      { name: 'Ariel', orbitRadii: 7.47, radiusRatio: 0.091, color: '#c9c7bc', periodDays: 2.520, inclinationDeg: 0.26 },
+      { name: 'Umbriel', orbitRadii: 10.41, radiusRatio: 0.092, color: '#736e68', periodDays: 4.144, inclinationDeg: 0.13 },
+      { name: 'Titania', orbitRadii: 17.07, radiusRatio: 0.123, color: '#aaa79b', periodDays: 8.706, inclinationDeg: 0.34 },
+      { name: 'Oberon', orbitRadii: 22.83, radiusRatio: 0.119, color: '#87847c', periodDays: 13.463, inclinationDeg: 0.06 },
     ],
   },
   {
@@ -221,19 +256,22 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     semiMajorAxisAu: 30.0699,
     eccentricity: 0.0086,
     inclinationDeg: 1.77,
+    axialTiltDeg: 28.32,
+    rotationPeriodHours: 16.11,
+    orbitalPeriodDays: 60182,
     visualSunDist: scaleAuToVisualSunDist(30.07),
     color: '#4a6fe0',
     atmosphereLabel: 'H₂/He/CH₄ · −201°C · 2,100 km/h supersonic winds',
     climateNote: 'Deep-blue ice giant with atmospheric banding and storm-dark storms.',
-    visualNote: 'Artistic Voyager-enhanced contrast & banding; true-color Neptune appears paler cyan-blue.',
+    visualNote: 'Artistic enhanced contrast & banding; true-color Neptune appears paler cyan-blue.',
     haloColor: '#3f8cff',
     haloStrength: 0.45,
     equatorialRadiusKm: 24764,
-    soundscapeBasis: 'Voyager 2 plasma-wave sonification; sparse and distant',
+    soundscapeBasis: 'Interpretive ice-giant plasma-wave sonification; sparse and distant',
     moons: [
-      { name: 'Proteus', orbitRadii: 4.75, radiusRatio: 0.050, color: '#777b7e' },
-      { name: 'Triton', orbitRadii: 14.3, radiusRatio: 0.212, color: '#c8c6bf' },
-      { name: 'Nereid', orbitRadii: 223, radiusRatio: 0.060, color: '#aaa69c' },
+      { name: 'Proteus', orbitRadii: 4.75, radiusRatio: 0.050, color: '#777b7e', periodDays: 1.122, inclinationDeg: 0.07 },
+      { name: 'Triton', orbitRadii: 14.33, radiusRatio: 0.212, color: '#c8c6bf', periodDays: -5.877, inclinationDeg: 23.0 },
+      { name: 'Nereid', orbitRadii: 222.7, radiusRatio: 0.060, color: '#aaa69c', periodDays: 360.13, inclinationDeg: 7.2 },
     ],
   },
   {
@@ -245,6 +283,9 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     semiMajorAxisAu: 39.4817,
     eccentricity: 0.2488,
     inclinationDeg: 17.14,
+    axialTiltDeg: 119.59,
+    rotationPeriodHours: -153.29,
+    orbitalPeriodDays: 90560,
     visualSunDist: scaleAuToVisualSunDist(39.48),
     color: '#c7bfb3',
     atmosphereLabel: 'Thin N₂/CH₄ atmosphere · −232°C · nitrogen-ice & rocky cryo-plains',
@@ -254,11 +295,11 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     equatorialRadiusKm: 1188.3,
     soundscapeBasis: 'Composition-based placeholder for cold nitrogen / methane and ice',
     moons: [
-      { name: 'Charon', orbitRadii: 16.1, radiusRatio: 0.512, color: '#a8a39b' },
-      { name: 'Styx', orbitRadii: 35.0, radiusRatio: 0.008, color: '#b3b0a7' },
-      { name: 'Nix', orbitRadii: 42.5, radiusRatio: 0.020, color: '#d0cdc3' },
-      { name: 'Kerberos', orbitRadii: 46.0, radiusRatio: 0.008, color: '#89867f' },
-      { name: 'Hydra', orbitRadii: 55.0, radiusRatio: 0.023, color: '#d1cec6' },
+      { name: 'Charon', orbitRadii: 16.49, radiusRatio: 0.512, color: '#a8a39b', periodDays: 6.387, inclinationDeg: 0.08 },
+      { name: 'Styx', orbitRadii: 35.9, radiusRatio: 0.008, color: '#b3b0a7', periodDays: 20.16, inclinationDeg: 0.81 },
+      { name: 'Nix', orbitRadii: 41.0, radiusRatio: 0.020, color: '#d0cdc3', periodDays: 24.85, inclinationDeg: 0.13 },
+      { name: 'Kerberos', orbitRadii: 48.6, radiusRatio: 0.008, color: '#89867f', periodDays: 32.17, inclinationDeg: 0.39 },
+      { name: 'Hydra', orbitRadii: 54.5, radiusRatio: 0.023, color: '#d1cec6', periodDays: 38.20, inclinationDeg: 0.24 },
     ],
   },
 ];
@@ -661,9 +702,11 @@ function createUranusRingMaterial(sunDir: THREE.Vector3, planetRadius: number): 
 export function ProceduralPlanet({
   bodyId,
   sunDir,
+  simRateRef,
 }: {
   bodyId: Exclude<PlanetId, 'EARTH'>;
   sunDir: THREE.Vector3;
+  simRateRef?: MutableRefObject<number>;
 }) {
   const spinRef = useRef<THREE.Mesh>(null);
   const entry = PLANET_BY_ID[bodyId];
@@ -752,13 +795,27 @@ export function ProceduralPlanet({
       haloMat.uniforms.uSunDir.value.copy(sunDir).normalize();
     }
     if (spinRef.current) {
-      spinRef.current.rotation.y += dt * 0.032 * debug.planetSpinSpeed;
+      // Drive sidereal rotation from real NASA/JPL period & simulated time rate (anti-strobe capped)
+      const rate = simRateRef ? simRateRef.current : 1;
+      const simDtHours = (dt * rate) / 3600;
+      const rawOmega = (simDtHours / entry.rotationPeriodHours) * Math.PI * 2;
+      const maxStep = dt * 2.4;
+      const clampedStep =
+        Math.abs(rawOmega) > maxStep ? Math.sign(rawOmega) * maxStep : rawOmega;
+      // Preserve gentle visual rotation when at REAL RATE if planet period is extremely slow (> 50h)
+      const floorStep =
+        Math.abs(rate) === 1 && Math.abs(entry.rotationPeriodHours) > 50
+          ? dt * 0.012 * Math.sign(entry.rotationPeriodHours)
+          : 0;
+      spinRef.current.rotation.y += (clampedStep + floorStep) * debug.planetSpinSpeed;
     }
   });
 
   const oblateY = entry.oblateY ?? 1.0;
+  // Exact NASA/JPL axial obliquity (Uranus 97.77° rolls authentically on its side!)
+  const tiltRad = THREE.MathUtils.degToRad(entry.axialTiltDeg);
   return (
-    <group rotation={bodyId === 'SATURN' ? [0.42, 0, 0.14] : bodyId === 'MARS' ? [0.22, 0, 0.12] : bodyId === 'URANUS' ? [0.0, 0, 0.58] : [0, 0, 0]}>
+    <group rotation={[0, 0, tiltRad]}>
       <mesh ref={spinRef} scale={[radius, radius * oblateY, radius]} material={mat}>
         <sphereGeometry args={[1.0, 96, 64]} />
       </mesh>

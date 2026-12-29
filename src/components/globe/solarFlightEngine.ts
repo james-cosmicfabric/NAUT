@@ -11,7 +11,14 @@ import {
 } from './PlanetRenderer';
 import { computeSubsolarPoint, latLonToVec3 } from '../../services/solarMath';
 
-export type SolarNavMode = 'orbit' | 'cruise' | 'free' | 'station';
+export type SolarNavMode = 'orbit' | 'cruise' | 'free' | 'station' | 'overview';
+
+/** Default angled heliocentric Solar System Overview camera (frames Mercury through Jupiter/Saturn cleanly). */
+export const OVERVIEW_DEFAULT_CAMERA_POS = new THREE.Vector3(
+  SCENE_UNITS_PER_AU * 3.8,
+  SCENE_UNITS_PER_AU * 6.2,
+  SCENE_UNITS_PER_AU * 10.2
+);
 
 /** Comfortable orbital framing distance in scene units (Earth radius = 1). */
 export function getPlanetOrbitDistance(bodyId: PlanetId): number {

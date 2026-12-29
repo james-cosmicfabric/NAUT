@@ -33,12 +33,19 @@ import {
   formatSolarDistance,
   formatSolarSpeed,
   getPlanetOrbitDistance,
+  OVERVIEW_DEFAULT_CAMERA_POS,
   sampleSolarFlight,
   stepFreeFlight,
   type FreeFlightState,
   type SolarFlightPlan,
   type SolarNavMode,
 } from './solarFlightEngine';
+import { SolarOrbitTracks } from './SolarOrbitTracks';
+import {
+  getSimRate,
+  getSimTimeMs,
+  stepSimulationClock,
+} from '../../services/simulationClock';
 import {
   PlanetaryAtmospherePins,
   type PlanetaryLandmark,
@@ -117,6 +124,8 @@ interface GlobeCanvasProps {
   showWeatherLayer: boolean;
   isActive: boolean;
   activePlanet: PlanetId;
+  planetTravelSeq?: number;
+  overviewSeq?: number;
   issSelected?: boolean;
   issTravelSeq?: number;
   onSelectIss?: () => void;
@@ -191,17 +200,23 @@ function PlanetaryMoons({
   sunDir,
   isOrbited,
   landed,
+  simTimeMsRef,
+  simRateRef,
 }: {
   bodyId: PlanetId;
   sunDir: THREE.Vector3;
   isOrbited: boolean;
   /** True once the camera has actually settled into this body's orbit (not mid-travel). */
   landed: boolean;
+  simTimeMsRef: MutableRefObject<number>;
+  simRateRef: MutableRefObject<number>;
 }) {
   const entry = PLANET_BY_ID[bodyId];
   const moons = entry.moons ?? [];
   const radius = planetRadiusScene(bodyId);
   const moonRefs = useRef<Array<THREE.Group | null>>([]);
+  const moonAnglesRef = useRef<number[]>(moons.map((_, i) => i * 2.17));
+  const lastSimMsRef = useRef<number>(simTimeMsRef.current);
   const lightIntensity = sunIntensityForSunDist(entry.visualSunDist);
   const [hoveredMoon, setHoveredMoon] = useState<string | null>(null);
   const [debug] = useDebugSettings();
@@ -210,19 +225,20 @@ function PlanetaryMoons({
     const segments = 192;
     const lines = moons.map((moon) => {
       const orbit = radius * moon.orbitRadii;
+      const incRad = THREE.MathUtils.degToRad(moon.inclinationDeg ?? 0);
       const positions = new Float32Array(segments * 3);
       for (let i = 0; i < segments; i++) {
         const theta = (i / segments) * Math.PI * 2;
         positions[i * 3] = Math.cos(theta) * orbit;
-        positions[i * 3 + 1] = 0;
-        positions[i * 3 + 2] = Math.sin(theta) * orbit;
+        positions[i * 3 + 1] = Math.sin(theta) * orbit * Math.sin(incRad);
+        positions[i * 3 + 2] = Math.sin(theta) * orbit * Math.cos(incRad);
       }
       const geom = new THREE.BufferGeometry();
       geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       const mat = new THREE.LineBasicMaterial({
-        color: '#b9c9cc',
+        color: entry.color,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.34,
         depthWrite: false,
       });
       const line = new THREE.LineLoop(geom, mat);
@@ -274,11 +290,16 @@ function PlanetaryMoons({
     };
   }, [orbitLines, moonMats]);
 
-  useFrame(({ clock }) => {
-    const time = clock.getElapsedTime();
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
     const debug = getDebugSettings();
-    const showOrbits = debug.showMoonOrbits;
+    const showOrbits = debug.showMoonOrbits && isOrbited;
     const moonLight = lightIntensity * debug.sunLightIntensity;
+    const simMs = simTimeMsRef.current;
+    const simRate = simRateRef.current;
+    const simDaysDelta = (simMs - lastSimMsRef.current) / 86_400_000;
+    lastSimMsRef.current = simMs;
+
     moons.forEach((moon, index) => {
       const grp = moonRefs.current[index];
       const mat = moonMats[index];
@@ -291,13 +312,25 @@ function PlanetaryMoons({
         orbitLines[index].line.visible = showOrbits;
       }
       if (!grp) return;
-      const rate = 0.045 / Math.pow(moon.orbitRadii, 1.5);
-      const angle = time * rate + index * 2.17;
+
+      // Exact NASA/JPL sidereal orbital period (smoothly anti-strobe capped at extreme time-warp)
+      const absRate = Math.abs(simRate);
+      if (absRate <= 86400 * 2) {
+        moonAnglesRef.current[index] =
+          ((simMs / 86_400_000) / moon.periodDays) * Math.PI * 2 + index * 2.17;
+      } else {
+        const dTheta = (simDaysDelta / moon.periodDays) * Math.PI * 2;
+        const maxStep = dt * 3.8;
+        moonAnglesRef.current[index] +=
+          Math.abs(dTheta) > maxStep ? Math.sign(dTheta) * maxStep : dTheta;
+      }
+      const angle = moonAnglesRef.current[index];
       const orbit = radius * moon.orbitRadii;
+      const incRad = THREE.MathUtils.degToRad(moon.inclinationDeg ?? 0);
       grp.position.set(
         Math.cos(angle) * orbit,
-        Math.sin(angle * 0.31) * orbit * 0.035,
-        Math.sin(angle) * orbit
+        Math.sin(angle) * orbit * Math.sin(incRad),
+        Math.sin(angle) * orbit * Math.cos(incRad)
       );
     });
   });
@@ -770,7 +803,7 @@ function SpectralStarfield() {
     const sizes = new Float32Array(count);
     const c = new THREE.Color();
     for (let i = 0; i < count; i++) {
-      const r = 2_600_000 + Math.random() * 400_000;
+      const r = 5_200_000 + Math.random() * 1_000_000;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       arr[i * 3] = r * Math.sin(phi) * Math.cos(theta);
@@ -952,15 +985,18 @@ function SunDisc({ groupRef }: { groupRef: MutableRefObject<THREE.Group | null> 
 
     const dist = camera.position.distanceTo(grp.position);
     const pulse = 1 + Math.sin(time * 0.55) * 0.025;
-    const glareScale = SUN_RADIUS_SCENE * 1.6 * pulse;
+    // Enforce a gentle optical angular floor so the Sun shines brightly even in 12+ AU Solar System Overview!
+    const glareScale = Math.max(SUN_RADIUS_SCENE * 1.6, dist * 0.036) * pulse;
+    const coronaScale = Math.max(SUN_RADIUS_SCENE * 2.2, dist * 0.088) * pulse;
     glare.scale.set(glareScale, glareScale, 1);
 
     const angRatio = SUN_RADIUS_SCENE / Math.max(1, dist);
     const farBlend = THREE.MathUtils.smoothstep(0.0042 - angRatio, -0.001, 0.0038);
     const sunGlare = getDebugSettings().sunGlare;
-    (glare.material as THREE.SpriteMaterial).opacity = (0.24 + farBlend * 0.72) * sunGlare;
+    (glare.material as THREE.SpriteMaterial).opacity = Math.min(1, (0.38 + farBlend * 0.62) * Math.max(0.8, sunGlare));
     if (coronaSpriteRef.current) {
-      (coronaSpriteRef.current.material as THREE.SpriteMaterial).opacity = 0.85 * sunGlare;
+      coronaSpriteRef.current.scale.set(coronaScale, coronaScale, 1);
+      (coronaSpriteRef.current.material as THREE.SpriteMaterial).opacity = Math.min(1, 0.85 * Math.max(0.8, sunGlare));
     }
   });
 
@@ -1114,6 +1150,8 @@ function GlobeScene({
   showWeatherLayer,
   isActive,
   activePlanet,
+  planetTravelSeq = 0,
+  overviewSeq = 0,
   issSelected = false,
   issTravelSeq = 0,
   onSelectIss,
@@ -1181,6 +1219,11 @@ function GlobeScene({
   const prevInstantJumpSeqRef = useRef(instantJumpSeq);
   const prevFreeToggleSeqRef = useRef(freeFlightToggleSeq);
   const prevCaptureSeqRef = useRef(captureOrbitSeq);
+  const prevOverviewSeqRef = useRef(overviewSeq);
+  const prevPlanetTravelSeqRef = useRef(planetTravelSeq);
+  const earthSpinOffsetRadRef = useRef(0);
+  const simTimeMsRef = useRef(getSimTimeMs());
+  const simRateRef = useRef(getSimRate());
 
   // 6-DOF gravity-well adaptive free-flight state
   const freeFlightRef = useRef<FreeFlightState>({
@@ -1488,14 +1531,45 @@ function GlobeScene({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive, camera]);
 
-  // Start (or smoothly retarget mid-flight!) when activePlanet changes — ZERO lockout.
+  // Start (or smoothly retarget mid-flight!) when activePlanet or planetTravelSeq changes — ZERO lockout.
   useEffect(() => {
+    const seqChanged = planetTravelSeq !== prevPlanetTravelSeqRef.current;
+    prevPlanetTravelSeqRef.current = planetTravelSeq;
     if (issSelected) return;
-    if (activePlanet === renderedPlanet && navModeRef.current === 'orbit') return;
-    if (activePlanet === flightTargetRef.current && navModeRef.current === 'cruise' && activePlanRef.current?.targetKind !== 'iss') return;
+    if (!seqChanged && activePlanet === renderedPlanet && navModeRef.current === 'orbit') return;
+    if (!seqChanged && activePlanet === flightTargetRef.current && navModeRef.current === 'cruise' && activePlanRef.current?.targetKind !== 'iss') return;
     startCruiseTo(activePlanet, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePlanet, issSelected]);
+  }, [activePlanet, planetTravelSeq, issSelected]);
+
+  // Enter Solar System Overview mode (angled heliocentric view matching NASA Eyes)
+  useEffect(() => {
+    if (overviewSeq === prevOverviewSeqRef.current) return;
+    prevOverviewSeqRef.current = overviewSeq;
+    activePlanRef.current = null;
+    landmarkGoalDirRef.current = null;
+    onSelectLandmark?.(null);
+    setIssFgActive(false);
+    sceneOriginRef.current.set(0, 0, 0);
+    camera.position.copy(OVERVIEW_DEFAULT_CAMERA_POS);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(0, 0, 0);
+    if (camera instanceof THREE.PerspectiveCamera) {
+      camera.fov = 44;
+      camera.near = 25;
+      camera.updateProjectionMatrix();
+    }
+    if (controlsRef.current) {
+      controlsRef.current.target.set(0, 0, 0);
+      controlsRef.current.minDistance = SCENE_UNITS_PER_AU * 0.25;
+      controlsRef.current.maxDistance = SCENE_UNITS_PER_AU * 75;
+      controlsRef.current.update();
+    }
+    onFlightSpeedRef?.current?.(0, 0);
+    setNavModeBoth('overview');
+    onWarpStateChange?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overviewSeq]);
 
   // Launch cruise to ISS when issTravelSeq increments
   useEffect(() => {
@@ -1894,15 +1968,29 @@ function GlobeScene({
 
   useFrame(({ clock }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
-    const nowMs = Date.now();
-    simDateRef.current.setTime(nowMs);
+    const simMs = stepSimulationClock(dt);
+    const simRate = getSimRate();
+    simTimeMsRef.current = simMs;
+    simRateRef.current = simRate;
+    simDateRef.current.setTime(simMs);
     const simDate = simDateRef.current;
     const debug = getDebugSettings();
 
-    // Continuously update real-time Earth orientation & Sun directions across all views (including aboard ISS!)
+    // Continuously update real-time / time-warped Earth orientation & Sun directions across all views
     const liveEarthHelio = bodyPosition('EARTH', simDate);
     liveEarthSunDirRef.current.copy(liveEarthHelio).multiplyScalar(-1).normalize();
     const liveEarthQuat = computeEarthQuaternion(simDate, liveEarthSunDirRef.current);
+    if (Math.abs(simRate) > 14400) {
+      // Smooth anti-strobe spin at high time-lapse rates while keeping true seasonal tilt!
+      earthSpinOffsetRadRef.current += Math.sign(simRate) * dt * 1.45;
+      tmpQuat.setFromAxisAngle(
+        tmpVecC.set(0, 1, 0),
+        earthSpinOffsetRadRef.current
+      );
+      liveEarthQuat.multiply(tmpQuat);
+    } else {
+      earthSpinOffsetRadRef.current = 0;
+    }
     liveEarthQuatRef.current.copy(liveEarthQuat);
     if (earthRotatingGroupRef.current) {
       earthRotatingGroupRef.current.quaternion.copy(liveEarthQuat);
@@ -2118,6 +2206,13 @@ function GlobeScene({
         }
       } else {
         setIssFgActive(false);
+        // Smoothly intercept moving planets during time-warped cruise (e.g. clicking Mars at 2 MTHS/S!)
+        const liveTargetPos = bodyPosition(plan.targetId, simDate);
+        const p2 = sample.progress * sample.progress;
+        sample.shipHelioPos.addScaledVector(
+          tmpVecC.subVectors(liveTargetPos, plan.targetHelioPos),
+          p2
+        );
       }
 
       sceneOriginRef.current.copy(sample.shipHelioPos);
@@ -2154,9 +2249,10 @@ function GlobeScene({
           setNavModeBoth('station');
           onWarpStateChange?.(false);
         } else {
-          // Exact floating-origin handoff to OrbitControls (zero pixel jump!)
-          const finalOffset = sample.shipHelioPos.clone().sub(plan.targetHelioPos);
-          sceneOriginRef.current.copy(plan.targetHelioPos);
+          // Exact floating-origin handoff to OrbitControls using LIVE target position (zero pixel jump!)
+          const liveTargetPos = bodyPosition(plan.targetId, simDate);
+          const finalOffset = sample.shipHelioPos.clone().sub(liveTargetPos);
+          sceneOriginRef.current.copy(liveTargetPos);
           camera.position.copy(finalOffset);
           camera.up.set(0, 1, 0);
           camera.lookAt(0, 0, 0);
@@ -2218,6 +2314,12 @@ function GlobeScene({
       if (curDir.dot(landmarkGoalDirRef.current) > 0.9992) {
         landmarkGoalDirRef.current = null;
       }
+    } else if (navModeRef.current === 'overview') {
+      // 5b. Heliocentric Solar System Overview (origin locked at Sun center)
+      sceneOriginRef.current.set(0, 0, 0);
+      hudNearestBody = 'SUN';
+      hudNearestDistText = formatSolarDistance(Math.max(0.01, camera.position.length() - SUN_RADIUS_SCENE));
+      hudSpeedText = 'OVERVIEW';
     } else if (focusPlaceId && !hoveredPlaceId && renderedPlanet === 'EARTH') {
       // 5. Smooth hover pan to a documented node on Earth
       const p = places.find((x) => x.id === focusPlaceId);
@@ -2285,7 +2387,9 @@ function GlobeScene({
     const desiredNear =
       navModeRef.current === 'station'
         ? 0.012
-        : THREE.MathUtils.clamp(Math.min(activeSurfaceDist, sunSurfaceDist) * 0.12, 0.015, 40);
+        : navModeRef.current === 'overview'
+          ? THREE.MathUtils.clamp(camera.position.length() * 0.002, 1, 400)
+          : THREE.MathUtils.clamp(Math.min(activeSurfaceDist, sunSurfaceDist) * 0.12, 0.015, 40);
     if (camera instanceof THREE.PerspectiveCamera) {
       if (Math.abs(camera.near - desiredNear) / camera.near > 0.08) {
         camera.near = desiredNear;
@@ -2550,6 +2654,16 @@ function GlobeScene({
         foregroundActive={issFgActiveState}
       />
 
+      {/* Luminous 3D Keplerian planetary orbits + dynamic time-lapse growth wakes */}
+      <SolarOrbitTracks
+        sceneOriginRef={sceneOriginRef}
+        simDateRef={simDateRef}
+        simRateRef={simRateRef}
+        navModeRef={navModeRef}
+        activePlanet={renderedPlanet}
+        hoveredPlanetId={hoveredPlanet ? (hoveredPlanet.name as PlanetId) : null}
+      />
+
       {/* Unresolved distant planetary star-points */}
       <PlanetaryPointBeacons planetGroupRefs={planetGroupRefs} sceneOriginRef={sceneOriginRef} />
 
@@ -2609,8 +2723,10 @@ function GlobeScene({
         <PlanetaryMoons
           bodyId="EARTH"
           sunDir={earthSunDir}
-          isOrbited={renderedPlanet === 'EARTH'}
-          landed={!warping}
+          isOrbited={navMode !== 'overview' && renderedPlanet === 'EARTH'}
+          landed={navMode !== 'overview' && !warping}
+          simTimeMsRef={simTimeMsRef}
+          simRateRef={simRateRef}
         />
       </group>
 
@@ -2623,7 +2739,7 @@ function GlobeScene({
               planetGroupRefs.current[planet.id] = node;
             }}
           >
-            <ProceduralPlanet bodyId={planet.id} sunDir={planetSunDirs[planet.id]} />
+            <ProceduralPlanet bodyId={planet.id} sunDir={planetSunDirs[planet.id]} simRateRef={simRateRef} />
             <PlanetaryAtmospherePins
               bodyId={planet.id}
               sunDir={planetSunDirs[planet.id]}
@@ -2637,14 +2753,16 @@ function GlobeScene({
             <PlanetaryMoons
               bodyId={planet.id}
               sunDir={planetSunDirs[planet.id]}
-              isOrbited={renderedPlanet === planet.id}
+              isOrbited={navMode !== 'overview' && renderedPlanet === planet.id}
               landed={navMode === 'orbit' && !warping}
+              simTimeMsRef={simTimeMsRef}
+              simRateRef={simRateRef}
             />
           </group>
         )
       )}
 
-      {/* Disabled during cruise & free flight so custom free-look / 6-DOF steering never fights it */}
+      {/* Disabled during cruise, free flight, and station so custom steering never fights it */}
       <OrbitControls
         ref={controlsRef}
         enablePan={false}
@@ -2652,9 +2770,17 @@ function GlobeScene({
         dampingFactor={0.07}
         rotateSpeed={0.52}
         zoomSpeed={0.68}
-        minDistance={planetRadiusScene(renderedPlanet) * 1.18}
-        maxDistance={Math.max(planetCameraDistance(renderedPlanet) * 120, SCENE_UNITS_PER_AU * 45)}
-        enabled={!transitionTargetId && navMode === 'orbit'}
+        minDistance={
+          navMode === 'overview'
+            ? SCENE_UNITS_PER_AU * 0.25
+            : planetRadiusScene(renderedPlanet) * 1.18
+        }
+        maxDistance={
+          navMode === 'overview'
+            ? SCENE_UNITS_PER_AU * 75
+            : Math.max(planetCameraDistance(renderedPlanet) * 120, SCENE_UNITS_PER_AU * 45)
+        }
+        enabled={!transitionTargetId && (navMode === 'orbit' || navMode === 'overview')}
         onStart={() => {
           isDraggingRef.current = true;
           lastUserInteractionRef.current = performance.now();
@@ -2674,7 +2800,7 @@ export function GlobeCanvas(props: GlobeCanvasProps) {
     <Canvas
       frameloop={props.isActive ? 'always' : 'never'}
       dpr={[1, 2]}
-      camera={{ fov: 42, near: 0.03, far: 5_000_000 }}
+      camera={{ fov: 42, near: 0.03, far: 8_000_000 }}
       gl={{
         antialias: true,
         powerPreference: 'high-performance',

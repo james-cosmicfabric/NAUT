@@ -5,11 +5,12 @@ import { currentPlanetPositions, planetOrbitPath } from '../../services/solarEph
 
 const MAP_PLANETS: PlanetId[] = ['MERCURY', 'VENUS', 'EARTH', 'MARS', 'JUPITER', 'SATURN', 'URANUS', 'NEPTUNE', 'PLUTO'];
 
-export function SolarMinimap({ date, activePlanet, playerPositionAu, isTraveling, audioEnabled, onToggleAudio, onSelectPlanet }: {
+export function SolarMinimap({ date, activePlanet, playerPositionAu, isTraveling, isLive = true, audioEnabled, onToggleAudio, onSelectPlanet }: {
   date: Date;
   activePlanet: PlanetId;
   playerPositionAu: { x: number; y: number } | null;
   isTraveling: boolean;
+  isLive?: boolean;
   audioEnabled: boolean;
   onToggleAudio: () => void;
   onSelectPlanet?: (id: PlanetId) => void;
@@ -30,7 +31,7 @@ export function SolarMinimap({ date, activePlanet, playerPositionAu, isTraveling
   return (
     <section className={`naut-glass rounded-xl p-2 transition-[width] duration-300 ${expanded ? 'w-[256px]' : 'w-[196px]'}`} aria-label="Current solar system positions">
       <header className="px-1 flex items-center justify-between gap-2 font-mono text-[8.5px] tracking-[0.12em] uppercase text-[#b9b4aa]/80" title="Reference frame: ECLIPJ2000 | Ephemeris: Live NASA/JPL Keplerian fit">
-        <span className="whitespace-nowrap truncate">ECLIPJ2000 · LIVE</span>
+        <span className="whitespace-nowrap truncate">ECLIPJ2000 · {isLive ? 'LIVE' : 'TIME-LAPSE'}</span>
         <div className="flex items-center gap-1 shrink-0">
           <button type="button" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? 'Shrink solar map' : 'Expand solar map'} className="ml-0.5 rounded p-0.5 hover:bg-white/10 text-[#b9b4aa]/75">
             {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
@@ -103,11 +104,11 @@ export function SolarMinimap({ date, activePlanet, playerPositionAu, isTraveling
       </svg>
       <footer className="px-1 pt-1 flex items-center justify-between gap-1.5">
         <div className="min-w-0">
-          <div className="font-mono text-[8px] tracking-[0.08em] text-[#e8e3d9]/85 tabular-nums">
+          <div className="font-mono text-[7.5px] tracking-[0.06em] text-[#e8e3d9]/85 tabular-nums whitespace-nowrap">
             {activePlanet} · r {activeDistanceAu} · a {activeEntry.semiMajorAxisAu.toFixed(2)} AU
           </div>
-          <div className="font-mono text-[6.5px] tracking-[0.06em] text-[#ffd58a]/75">
-            ORBITS TO SCALE · BODIES EXAGGERATED
+          <div className="font-mono text-[6.2px] tracking-[0.04em] text-[#ffd58a]/75 whitespace-nowrap">
+            ORBITS TO SCALE · BODIES EXAG.
           </div>
           <div className="font-mono text-[6.5px] tracking-[0.06em] text-[#c2bdb3]/50 tabular-nums">
             {timeLabel}

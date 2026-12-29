@@ -25,6 +25,8 @@ export interface DebugSettings {
   earthHalo: number;
   /** ACES tone-mapping exposure for the globe canvas. */
   exposure: number;
+  /** Draw the 3D Keplerian planetary orbital ellipses and time-lapse growth trails. */
+  showPlanetOrbits: boolean;
   /** Draw the circular moon orbit rings. */
   showMoonOrbits: boolean;
   /** Always show moon name labels on the orbited planet (no hover needed). */
@@ -52,8 +54,9 @@ export const DEFAULT_DEBUG_SETTINGS: DebugSettings = {
   sunBloom: 0.16,
   earthHalo: 0.6,
   exposure: 1.08,
-  showMoonOrbits: false,
-  showMoonLabels: false,
+  showPlanetOrbits: true,
+  showMoonOrbits: true,
+  showMoonLabels: true,
   windowLight: 3.0,
   streetLampLight: 3.0,
   campfireLight: 3.0,

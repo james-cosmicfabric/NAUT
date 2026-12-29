@@ -7,6 +7,8 @@ import {
   type PlanetId,
 } from './PlanetRenderer';
 
+import { latLonToVec3 } from '../../services/solarMath';
+
 export interface PlanetaryLandmark {
   id: string;
   bodyId: Exclude<PlanetId, 'EARTH'>;
@@ -49,6 +51,16 @@ export const PLANETARY_LANDMARKS: PlanetaryLandmark[] = [
     tempC: '−63°C mean',
     note: 'Thin CO₂ air lifts past the 22 km shield volcano, condensing icy morning lee-wave clouds.',
     localDir: [0.62, 0.32, 0.71],
+  },
+  {
+    id: 'mars-perseverance',
+    bodyId: 'MARS',
+    name: 'Perseverance Rover · Jezero Crater',
+    phenomenon: 'Octavia E. Butler Landing Site',
+    windKmh: '18–65 km/h',
+    tempC: '−83°C to −22°C',
+    note: 'NASA Mars 2020 rover site inside a 45 km ancient lakebed & river delta (18.44°N, 77.45°E).',
+    localDir: latLonToVec3(18.44, 77.45, 1),
   },
   {
     id: 'mars-hellas',
@@ -198,17 +210,17 @@ export function PlanetaryAtmospherePins({
               <meshBasicMaterial transparent opacity={0} depthWrite={false} />
             </mesh>
 
-            {/* Subtle crisp surface marker dot */}
+            {/* Subtle crisp surface marker dot (brighter cyan-gold ring for Perseverance Rover) */}
             <mesh>
-              <sphereGeometry args={[radius * (isSel || isHov ? 0.028 : 0.018), 12, 10]} />
+              <sphereGeometry args={[radius * (isSel || isHov ? 0.03 : lm.id === 'mars-perseverance' ? 0.026 : 0.018), 12, 10]} />
               <meshBasicMaterial
-                color={isSel || isHov ? '#ffd58a' : '#f4f1ea'}
+                color={isSel || isHov ? '#ffd58a' : lm.id === 'mars-perseverance' ? '#7dd3fc' : '#f4f1ea'}
                 transparent
-                opacity={isSel || isHov ? 0.95 : 0.65}
+                opacity={isSel || isHov ? 0.98 : lm.id === 'mars-perseverance' ? 0.9 : 0.65}
               />
             </mesh>
 
-            {(isHov || isSel) && (
+            {(isHov || isSel || lm.id === 'mars-perseverance') && (
               <Html
                 position={[0, radius * 0.075, 0]}
                 center

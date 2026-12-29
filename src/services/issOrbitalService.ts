@@ -314,10 +314,10 @@ export function computeIssStateAt(nowMs: number = Date.now()): IssTelemetryState
   stepSmoothedResidual(nowMs);
   const raw = propagateRaw(activeTle, nowMs);
 
-  const isFresh = lastLiveFix !== null && nowMs - lastLiveFix.timestampMs < 60_000;
-  // Slowly decay residual if API goes offline > 60s so pure TLE takes over cleanly
+  const isFresh = lastLiveFix !== null && Math.abs(nowMs - lastLiveFix.timestampMs) < 60_000;
+  // Slowly decay residual if API goes offline or time-warped > 60s from live fix so pure TLE takes over cleanly
   const residualWeight = lastLiveFix
-    ? Math.max(0, Math.min(1, 1 - Math.max(0, nowMs - lastLiveFix.timestampMs - 60_000) / 120_000))
+    ? Math.max(0, Math.min(1, 1 - Math.max(0, Math.abs(nowMs - lastLiveFix.timestampMs) - 60_000) / 120_000))
     : 0;
 
   const lat = Math.max(-89.9, Math.min(89.9, raw.lat + smoothedResidual.dLat * residualWeight));
@@ -492,7 +492,7 @@ export function computeIssOrbitRingLocal(nowMs: number = Date.now(), samples = 2
   const sqrtOneMinusE2 = Math.sqrt(1 - e * e);
 
   const residualWeight = lastLiveFix
-    ? Math.max(0, Math.min(1, 1 - Math.max(0, nowMs - lastLiveFix.timestampMs - 60_000) / 120_000))
+    ? Math.max(0, Math.min(1, 1 - Math.max(0, Math.abs(nowMs - lastLiveFix.timestampMs) - 60_000) / 120_000))
     : 0;
   const dAlt = smoothedResidual.dAlt * residualWeight;
   const dLon = smoothedResidual.dLon * residualWeight;

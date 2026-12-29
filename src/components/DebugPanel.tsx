@@ -217,14 +217,19 @@ export function DebugPanel() {
             />
           </PanelSection>
 
-          <PanelSection title="Moons">
+          <PanelSection title="Orbits & Moons">
             <ToggleRow
-              label="Show orbit rings"
+              label="Planet orbit tracks"
+              value={s.showPlanetOrbits}
+              onChange={(v) => set('showPlanetOrbits', v)}
+            />
+            <ToggleRow
+              label="Show moon orbit rings"
               value={s.showMoonOrbits}
               onChange={(v) => set('showMoonOrbits', v)}
             />
             <ToggleRow
-              label="Always show labels"
+              label="Always show moon labels"
               value={s.showMoonLabels}
               onChange={(v) => set('showMoonLabels', v)}
             />
