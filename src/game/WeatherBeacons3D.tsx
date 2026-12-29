@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { PlaceCapsule, ResolvedWeatherState, WeatherBeaconDef } from '../types/ort';
+import { PlaceCapsule, ResolvedWeatherState, WeatherBeaconDef } from '../types/naut';
 import { DecodedRealTerrain, sampleTerrainRelHeight } from '../graphics/realTerrainEngine';
 
 interface WeatherBeacons3DProps {

@@ -14,7 +14,7 @@ import {
   SimulationPreset,
   TerrainProvenance,
   WeatherBeaconDef,
-} from '../../types/ort';
+} from '../../types/naut';
 import { PLACE_REGISTRY } from '../../data/placeRegistry';
 import { computeSolarState } from '../../services/solarMath';
 import { applySimulationOverride } from '../../services/weatherResolver';

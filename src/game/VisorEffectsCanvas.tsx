@@ -1,5 +1,5 @@
 import { MutableRefObject, useEffect, useRef } from 'react';
-import { FieldTool, ResolvedWeatherState } from '../types/ort';
+import { FieldTool, ResolvedWeatherState } from '../types/naut';
 
 interface VisorEffectsCanvasProps {
   weather: ResolvedWeatherState;

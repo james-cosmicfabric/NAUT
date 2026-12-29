@@ -1,4 +1,4 @@
-import { PlaceCapsule, PlaceId, ResolvedWeatherState, RoofMaterial } from '../types/ort';
+import { PlaceCapsule, PlaceId, ResolvedWeatherState, RoofMaterial } from '../types/naut';
 import type { PlanetId } from '../components/globe/PlanetRenderer';
 
 export interface AmbientAudioParams {

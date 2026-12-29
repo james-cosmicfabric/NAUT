@@ -4,7 +4,7 @@ import { Html, OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import { PostProcessingRig } from '../../graphics/PostProcessingRig';
-import { PlaceCapsule, PlaceId, ResolvedWeatherState } from '../../types/ort';
+import { PlaceCapsule, PlaceId, ResolvedWeatherState } from '../../types/naut';
 import { getDebugSettings, useDebugSettings } from '../../debug/debugSettings';
 import {
   computeSubsolarPoint,
@@ -340,7 +340,7 @@ function PlanetaryMoons({
                   style={{ pointerEvents: 'none' }}
                   zIndexRange={[15, 0]}
                 >
-                  <div className="ort-glass rounded-md px-2 py-1 whitespace-nowrap animate-ort-fade">
+                  <div className="naut-glass rounded-md px-2 py-1 whitespace-nowrap animate-naut-fade">
                     <span className="font-mono text-[9px] tracking-[0.16em] uppercase text-[#f4f1ea]">
                       {moon.name}
                     </span>
@@ -722,7 +722,7 @@ function GlobePin({
           style={{ pointerEvents: 'none' }}
           zIndexRange={[20, 0]}
         >
-          <div className="ort-glass rounded-md px-3.5 py-2.5 shadow-2xl whitespace-nowrap animate-ort-fade min-w-[218px]">
+          <div className="naut-glass rounded-md px-3.5 py-2.5 shadow-2xl whitespace-nowrap animate-naut-fade min-w-[218px]">
             <div className="flex items-center justify-between gap-5">
               <span className="text-[13px] font-medium tracking-tight text-[#f4f1ea]">
                 {place.identity.name}

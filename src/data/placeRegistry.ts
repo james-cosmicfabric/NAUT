@@ -1,4 +1,4 @@
-import { PlaceCapsule, PlaceId } from '../types/ort';
+import { PlaceCapsule, PlaceId } from '../types/naut';
 
 export const PLACE_REGISTRY: PlaceCapsule[] = [
   {

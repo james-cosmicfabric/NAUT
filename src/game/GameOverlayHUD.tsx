@@ -26,7 +26,7 @@ import {
   PlaceId,
   ResolvedWeatherState,
   WeatherBeaconDef,
-} from '../types/ort';
+} from '../types/naut';
 import { StormDirectorState } from './stormDirector';
 import { getFieldRank, PLACE_GAME_CONFIG } from './weatherGameConfig';
 
@@ -125,8 +125,8 @@ export function GameOverlayHUD({
     <div className="pointer-events-none fixed inset-0 z-25" style={{ zIndex: 25 }}>
       {/* Left Expedition / Detective Card (positioned below top-left Place Header) */}
       {gameMode !== 'atlas' && (
-        <div className="fixed left-5 sm:left-7 top-[138px] w-[264px] pointer-events-auto animate-ort-fade">
-          <div className="ort-glass rounded-xl px-3.5 py-2.5 space-y-2">
+        <div className="fixed left-5 sm:left-7 top-[138px] w-[264px] pointer-events-auto animate-naut-fade">
+          <div className="naut-glass rounded-xl px-3.5 py-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-mono text-[9.5px] tracking-[0.14em] uppercase">
                 {gameMode === 'storm_chase' ? (
@@ -311,7 +311,7 @@ export function GameOverlayHUD({
 
       {/* Instant Polaroid Capture Toast */}
       {latestPhoto && (
-        <div className="fixed right-6 bottom-24 pointer-events-auto animate-ort-fade w-[210px] ort-glass rounded-xl p-2 shadow-2xl border-[#ffd58a]/40">
+        <div className="fixed right-6 bottom-24 pointer-events-auto animate-naut-fade w-[210px] naut-glass rounded-xl p-2 shadow-2xl border-[#ffd58a]/40">
           <button
             type="button"
             onClick={onDismissLatestPhoto}
@@ -341,7 +341,7 @@ export function GameOverlayHUD({
           <button
             type="button"
             onClick={onCalibrateNearby}
-            className="ort-glass border-[#ffb14d]/65 rounded-full px-4 py-1.5 font-mono text-[10.5px] tracking-[0.1em] text-[#ffd58a] flex items-center gap-2 animate-pulse hover:scale-105 transition-transform"
+            className="naut-glass border-[#ffb14d]/65 rounded-full px-4 py-1.5 font-mono text-[10.5px] tracking-[0.1em] text-[#ffd58a] flex items-center gap-2 animate-pulse hover:scale-105 transition-transform"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>[E] CALIBRATE — {nearbyBeacon.title.toUpperCase()}</span>
@@ -350,7 +350,7 @@ export function GameOverlayHUD({
 
         {/* Active Instrument Live Readout */}
         {activeTool === 'anemometer' && (
-          <div className="ort-glass rounded-xl px-3.5 py-2 flex items-center gap-3 font-mono text-[10px]">
+          <div className="naut-glass rounded-xl px-3.5 py-2 flex items-center gap-3 font-mono text-[10px]">
             <Navigation
               className="w-4 h-4 text-[#8dc2b5]"
               style={{ transform: `rotate(${weather.windDirectionDeg + 180}deg)` }}
@@ -372,7 +372,7 @@ export function GameOverlayHUD({
         )}
 
         {activeTool === 'barometer' && (
-          <div className="ort-glass rounded-xl px-3.5 py-2 flex items-center gap-3 font-mono text-[10px]">
+          <div className="naut-glass rounded-xl px-3.5 py-2 flex items-center gap-3 font-mono text-[10px]">
             <Gauge className="w-4 h-4 text-[#ffd58a]" />
             <div>
               <div className="text-[#f4f1ea] text-[12px] tabular-nums">
@@ -394,14 +394,14 @@ export function GameOverlayHUD({
           <button
             type="button"
             onClick={onTriggerToolAction}
-            className="ort-glass border-[#ffd58a]/45 hover:border-[#ffd58a] rounded-full px-3.5 py-1 font-mono text-[10px] tracking-[0.12em] text-[#ffd58a]"
+            className="naut-glass border-[#ffd58a]/45 hover:border-[#ffd58a] rounded-full px-3.5 py-1 font-mono text-[10px] tracking-[0.12em] text-[#ffd58a]"
           >
             [SPACE] SNAP 35MM PHOTO
           </button>
         )}
 
         {/* Field Instrument Belt */}
-        <div className="ort-glass rounded-full px-1.5 py-1 flex items-center gap-1 shadow-2xl">
+        <div className="naut-glass rounded-full px-1.5 py-1 flex items-center gap-1 shadow-2xl">
           {toolItems.map((item) => {
             const Icon = item.icon;
             const active = activeTool === item.id;
@@ -455,7 +455,7 @@ export function GameOverlayHUD({
       {/* Weather Detective Guess Modal */}
       {guessOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
-          <div className="ort-glass rounded-2xl max-w-[440px] w-full p-5 space-y-4 animate-ort-fade">
+          <div className="naut-glass rounded-2xl max-w-[440px] w-full p-5 space-y-4 animate-naut-fade">
             <div className="flex items-center justify-between">
               <div>
                 <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8dc2b5]">
@@ -504,7 +504,7 @@ export function GameOverlayHUD({
       {/* Expedition Complete / Detective Reveal Modal */}
       {(expeditionComplete || detectiveSolved !== null) && (
         <div className="fixed inset-0 z-50 bg-black/62 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
-          <div className="ort-glass rounded-2xl max-w-[480px] w-full p-5 space-y-4 animate-ort-fade border-[#8dc2b5]/35">
+          <div className="naut-glass rounded-2xl max-w-[480px] w-full p-5 space-y-4 animate-naut-fade border-[#8dc2b5]/35">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#ffd58a] flex items-center gap-1.5">
@@ -557,7 +557,7 @@ export function GameOverlayHUD({
             </div>
 
             {photos.length > 0 && (
-              <div className="flex gap-2 overflow-x-auto ort-no-scrollbar pb-1">
+              <div className="flex gap-2 overflow-x-auto naut-no-scrollbar pb-1">
                 {photos.slice(-3).map((ph) => (
                   <div key={ph.id} className="shrink-0 w-[132px]">
                     <img

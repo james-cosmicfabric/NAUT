@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { ResolvedWeatherState } from '../types/ort';
+import { ResolvedWeatherState } from '../types/naut';
 
 export type PBRPreset =
   | 'larch_planks'

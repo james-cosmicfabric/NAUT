@@ -1,4 +1,4 @@
-import { PlaceCapsule, SolarState } from '../types/ort';
+import { PlaceCapsule, SolarState } from '../types/naut';
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;

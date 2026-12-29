@@ -63,7 +63,7 @@ export function SpaceStationHUD({
     <>
       {/* EVA Spacesuit Helmet Visor Overlay (active strictly outside in vacuum) */}
       {showHelmetVisor && (
-        <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden animate-ort-fade">
+        <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden animate-naut-fade">
           {/* Subtle rounded helmet rim vignette */}
           <div
             className="absolute inset-0"
@@ -81,7 +81,7 @@ export function SpaceStationHUD({
             }}
           />
           {/* Subtle EMU suit telemetry pill */}
-          <div className="absolute top-20 left-6 sm:left-9 ort-glass-subtle rounded-full px-3 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase text-[#a9d5cb]">
+          <div className="absolute top-20 left-6 sm:left-9 naut-glass-subtle rounded-full px-3 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase text-[#a9d5cb]">
             <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#5eead4] animate-pulse" />
             <span>EMU Suit · 29.6 kPa O₂ · SAFER N₂</span>
           </div>
@@ -106,8 +106,8 @@ export function SpaceStationHUD({
 
       {/* Pressurization / Depressurization Cycle Status */}
       {isCycling && (
-        <div className="pointer-events-none fixed top-24 left-1/2 -translate-x-1/2 z-30 animate-ort-fade w-[320px] max-w-[calc(100vw-2rem)]">
-          <div className="ort-glass rounded-xl px-4 py-3 border-[#fbbf24]/45 space-y-2">
+        <div className="pointer-events-none fixed top-24 left-1/2 -translate-x-1/2 z-30 animate-naut-fade w-[320px] max-w-[calc(100vw-2rem)]">
+          <div className="naut-glass rounded-xl px-4 py-3 border-[#fbbf24]/45 space-y-2">
             <div className="flex items-center justify-between font-mono text-[10px] tracking-[0.14em] uppercase text-[#ffd58a]">
               <span className="flex items-center gap-1.5">
                 <ShieldAlert className="w-3.5 h-3.5" />
@@ -137,14 +137,14 @@ export function SpaceStationHUD({
 
       {/* Interactive [E] Quest Airlock Prompt */}
       {!isCycling && canInteractAirlock && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 animate-ort-fade">
+        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 animate-naut-fade">
           <button
             type="button"
             onClick={(e) => {
               e.currentTarget.blur();
               onTriggerAirlock();
             }}
-            className="ort-glass rounded-xl px-4 py-2.5 border-[#fbbf24]/55 hover:border-[#ffd58a] transition-colors flex flex-col items-center gap-1 text-center cursor-pointer"
+            className="naut-glass rounded-xl px-4 py-2.5 border-[#fbbf24]/55 hover:border-[#ffd58a] transition-colors flex flex-col items-center gap-1 text-center cursor-pointer"
           >
             <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.12em] uppercase text-[#ffd58a]">
               <span className="px-1.5 py-0.5 rounded bg-[#fbbf24]/20 border border-[#fbbf24]/55 text-[#f4f1ea] text-[9.5px]">
@@ -167,16 +167,16 @@ export function SpaceStationHUD({
 
       {/* Non-Airlock [E] Hint Toast */}
       {!isCycling && !canInteractAirlock && hintMessage && (
-        <div className="pointer-events-none fixed top-24 left-1/2 -translate-x-1/2 z-30 animate-ort-fade">
-          <div className="ort-glass rounded-full px-4 py-1.5 font-mono text-[9.5px] tracking-[0.08em] text-[#ffd58a] border-[#fbbf24]/35 whitespace-nowrap">
+        <div className="pointer-events-none fixed top-24 left-1/2 -translate-x-1/2 z-30 animate-naut-fade">
+          <div className="naut-glass rounded-full px-4 py-1.5 font-mono text-[9.5px] tracking-[0.08em] text-[#ffd58a] border-[#fbbf24]/35 whitespace-nowrap">
             {hintMessage}
           </div>
         </div>
       )}
 
       {/* Bottom-Center ISS Telemetry, Mode-Gated Quick-Float Presets & Exit */}
-      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 max-w-[780px] w-[calc(100%-2rem)] animate-ort-fade">
-        <div className="ort-glass rounded-2xl px-4 py-2.5 border-[#7dd3fc]/30 space-y-2">
+      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 max-w-[780px] w-[calc(100%-2rem)] animate-naut-fade">
+        <div className="naut-glass rounded-2xl px-4 py-2.5 border-[#7dd3fc]/30 space-y-2">
           {/* Top row: Station identity, compartment, live tracking stats */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-[0.12em] uppercase">

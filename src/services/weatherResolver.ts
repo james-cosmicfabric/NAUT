@@ -4,7 +4,7 @@ import {
   PlaceId,
   ResolvedWeatherState,
   SimulationPreset,
-} from '../types/ort';
+} from '../types/naut';
 import { degToCardinal, formatLocalTime } from './solarMath';
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -86,7 +86,7 @@ function estimateFallbackVisibility(humidity: number, isFogCode: boolean): numbe
 
 function readSessionCache(placeId: PlaceId): ResolvedWeatherState | null {
   try {
-    const raw = sessionStorage.getItem(`ort_weather_${placeId}`);
+    const raw = sessionStorage.getItem(`naut_weather_${placeId}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { timestamp: number; state: ResolvedWeatherState };
     if (Date.now() - parsed.timestamp < CACHE_TTL_MS) {
@@ -102,7 +102,7 @@ function writeSessionCache(placeId: PlaceId, state: ResolvedWeatherState): void 
   const entry = { timestamp: Date.now(), state };
   memoryCache.set(placeId, entry);
   try {
-    sessionStorage.setItem(`ort_weather_${placeId}`, JSON.stringify(entry));
+    sessionStorage.setItem(`naut_weather_${placeId}`, JSON.stringify(entry));
   } catch {
     // ignore storage errors
   }

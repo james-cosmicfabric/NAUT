@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PlaceId, PlaceTerrainConfig } from '../types/ort';
+import { PlaceId, PlaceTerrainConfig } from '../types/naut';
 
 export interface DecodedRealTerrain {
   placeId: PlaceId;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Cloud, Compass, Eye, Shuffle, X, Zap } from 'lucide-react';
 import * as THREE from 'three';
-import { PlaceCapsule, PlaceId, ResolvedWeatherState } from '../../types/ort';
+import { PlaceCapsule, PlaceId, ResolvedWeatherState } from '../../types/naut';
 import { formatCoordinates } from '../../data/placeRegistry';
 import { computeSubsolarPoint, formatLocalTime } from '../../services/solarMath';
 import { currentPlanetPositions } from '../../services/solarEphemeris';
@@ -732,9 +732,9 @@ export function GlobeView({
 
       {/* Layer B: Top-Center Minimalistic Ecliptic Bearing Ribbon */}
       {!toast && !transitionTargetId && navMode !== 'station' && (
-        <div className="pointer-events-none hidden md:flex flex-col items-center absolute top-6 left-1/2 -translate-x-1/2 z-20 animate-ort-fade">
-          <div className="pointer-events-auto ort-glass-subtle rounded-full px-4 py-1.5 w-[336px] overflow-hidden relative">
-            <div className="ort-compass-mask relative h-6 overflow-hidden flex items-center justify-center">
+        <div className="pointer-events-none hidden md:flex flex-col items-center absolute top-6 left-1/2 -translate-x-1/2 z-20 animate-naut-fade">
+          <div className="pointer-events-auto naut-glass-subtle rounded-full px-4 py-1.5 w-[336px] overflow-hidden relative">
+            <div className="naut-compass-mask relative h-6 overflow-hidden flex items-center justify-center">
               {/* Subtle 15° ecliptic ticks */}
               <div className="absolute left-1/2 top-0 h-full flex items-center">
                 {RIBBON_TICKS.map((deg) => (
@@ -916,7 +916,7 @@ export function GlobeView({
             onClick={() => setNodesOpen(true)}
             aria-expanded="false"
             aria-label="Open Earth place capsules menu"
-            className="ort-glass-subtle hover:border-[#8dc2b5]/50 transition-colors rounded-full px-3 py-1.5 flex items-center gap-2 text-[10px] font-mono tracking-[0.14em] uppercase text-[#e8e3d9]"
+            className="naut-glass-subtle hover:border-[#8dc2b5]/50 transition-colors rounded-full px-3 py-1.5 flex items-center gap-2 text-[10px] font-mono tracking-[0.14em] uppercase text-[#e8e3d9]"
           >
             <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#8dc2b5]" />
             <span>Earth Nodes</span>
@@ -924,7 +924,7 @@ export function GlobeView({
             <ChevronUp className="w-3 h-3 text-[#b9b4aa]" />
           </button>
         ) : (
-          <div className="ort-glass rounded-xl p-1.5 w-[285px] sm:w-[318px] animate-ort-fade">
+          <div className="naut-glass rounded-xl p-1.5 w-[285px] sm:w-[318px] animate-naut-fade">
             <div className="px-2.5 pt-1.5 pb-1.5 flex items-center justify-between text-[9.5px] font-mono tracking-[0.16em] text-[#b9b4aa]/80 uppercase">
               <span>Documented Nodes</span>
               <div className="flex items-center gap-1.5">
@@ -1051,8 +1051,8 @@ export function GlobeView({
         aria-hidden={Boolean(transitionTargetId) || navMode === 'station'}
       >
         {/* Top: Scientific Heliocentric Telemetry (Planets vs Dwarf Planet, r vs a) */}
-        <aside className="pointer-events-auto w-[224px] sm:w-[248px] min-h-0 overflow-y-auto ort-no-scrollbar">
-          <div className="ort-glass rounded-xl px-3 py-2.5">
+        <aside className="pointer-events-auto w-[224px] sm:w-[248px] min-h-0 overflow-y-auto naut-no-scrollbar">
+          <div className="naut-glass rounded-xl px-3 py-2.5">
             <div className="flex items-center justify-between gap-2 text-[9px] font-mono tracking-[0.16em] text-[#ffb14d]/75 uppercase">
               <span>Ephemeris · ECLIPJ2000</span>
               <button
@@ -1238,8 +1238,8 @@ export function GlobeView({
 
       {/* Planetary Atmosphere Landmark Meteorology Card */}
       {selectedLandmark && navMode === 'orbit' && !transitionTargetId && (
-        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-30 animate-ort-fade max-w-[340px] w-[calc(100%-2rem)]">
-          <div className="ort-glass rounded-xl p-3.5 border-[#ffd58a]/35 space-y-1.5">
+        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-30 animate-naut-fade max-w-[340px] w-[calc(100%-2rem)]">
+          <div className="naut-glass rounded-xl p-3.5 border-[#ffd58a]/35 space-y-1.5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#ffd58a]">
@@ -1287,7 +1287,7 @@ export function GlobeView({
         }`}
       >
         {navMode !== 'orbit' ? (
-          <div className="w-full max-w-[540px] ort-glass rounded-2xl px-4 py-3 border-[#8dc2b5]/35 space-y-2 animate-ort-fade">
+          <div className="w-full max-w-[540px] naut-glass rounded-2xl px-4 py-3 border-[#8dc2b5]/35 space-y-2 animate-naut-fade">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.14em] uppercase text-[#f4f1ea]">
                 <span className="inline-block w-2 h-2 rounded-full bg-[#8dc2b5] animate-pulse" />
@@ -1370,7 +1370,7 @@ export function GlobeView({
             onClick={() => setShowWeatherLayer((v) => !v)}
             aria-pressed={showWeatherLayer}
             title="Toggle live global cloud & precipitation layer"
-            className={`ort-glass-subtle hover:border-[#8dc2b5]/45 transition-colors rounded-full px-3.5 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase ${
+            className={`naut-glass-subtle hover:border-[#8dc2b5]/45 transition-colors rounded-full px-3.5 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase ${
               showWeatherLayer ? 'text-[#d9f0ea]' : 'text-[#b9b4aa]/65'
             }`}
           >
@@ -1400,7 +1400,7 @@ export function GlobeView({
             </span>
           </button>
         ) : (
-          <div className="w-full ort-glass rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 animate-ort-fade">
+          <div className="w-full naut-glass rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 animate-naut-fade">
             <div className="min-w-0">
               <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.12em] text-[#f4f1ea] flex-wrap">
                 <span
@@ -1451,8 +1451,8 @@ export function GlobeView({
 
       {/* Top-Center Unmapped Globe Area Toast */}
       {toast && !transitionTargetId && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 animate-ort-fade max-w-[min(500px,calc(100vw-34rem))]">
-          <div className="ort-glass rounded-xl px-4 py-3 flex items-center gap-4 shadow-2xl">
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 animate-naut-fade max-w-[min(500px,calc(100vw-34rem))]">
+          <div className="naut-glass rounded-xl px-4 py-3 flex items-center gap-4 shadow-2xl">
             <div className="text-[12px] leading-snug text-[#ece7dd]">
               <div className="flex items-center gap-2">
                 <span className="font-medium text-[#f4f1ea]">Area not yet mapped</span>
@@ -1499,7 +1499,7 @@ export function GlobeView({
       {/* Solar System Scientific Provenance Dossier Modal */}
       {solarDossierOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
-          <div className="ort-glass rounded-2xl max-w-[490px] w-full p-5 space-y-3.5 animate-ort-fade text-[11.5px] text-[#dbd6cc] leading-relaxed">
+          <div className="naut-glass rounded-2xl max-w-[490px] w-full p-5 space-y-3.5 animate-naut-fade text-[11.5px] text-[#dbd6cc] leading-relaxed">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="font-mono text-[9.5px] tracking-[0.16em] uppercase text-[#8dc2b5]">

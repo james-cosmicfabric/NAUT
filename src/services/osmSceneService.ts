@@ -5,7 +5,7 @@ import {
   OsmWaterPolyline,
   PlaceCapsule,
   PlaceId,
-} from '../types/ort';
+} from '../types/naut';
 
 const DEG_LAT_TO_M = 111320;
 const sceneCache = new Map<PlaceId, OsmSceneData>();

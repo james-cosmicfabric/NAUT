@@ -110,7 +110,7 @@ export function DebugPanel() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         title="Toggle debug menu ( ` )"
-        className={`ort-glass-subtle rounded-full px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-mono tracking-[0.16em] uppercase transition-colors ${
+        className={`naut-glass-subtle rounded-full px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-mono tracking-[0.16em] uppercase transition-colors ${
           open ? 'text-[#f4f1ea] border-[#8dc2b5]/50' : 'text-[#b9b4aa]/75'
         }`}
       >
@@ -119,7 +119,7 @@ export function DebugPanel() {
       </button>
 
       {open && (
-        <div className="ort-glass rounded-xl p-3 w-[248px] max-h-[calc(100vh-5rem)] overflow-y-auto ort-no-scrollbar animate-ort-fade">
+        <div className="naut-glass rounded-xl p-3 w-[248px] max-h-[calc(100vh-5rem)] overflow-y-auto naut-no-scrollbar animate-naut-fade">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[9.5px] font-mono tracking-[0.2em] text-[#f4f1ea] uppercase">
               Debug · 1.2 SS

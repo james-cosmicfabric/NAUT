@@ -5,7 +5,7 @@ import {
   PlaceTerrainConfig,
   ResolvedWeatherState,
   TerrainProvenance,
-} from '../types/ort';
+} from '../types/naut';
 import { getPBRTextures, PBRPreset } from './pbrTextureFactory';
 import {
   buildRealTerrainGeometry,

@@ -6,7 +6,7 @@ import {
   PlaceCapsule,
   ShelterZoneDef,
   WeatherBeaconDef,
-} from '../../types/ort';
+} from '../../types/naut';
 import { HERO_COLLIDERS } from '../../services/osmSceneService';
 
 interface OsmMinimapProps {
@@ -380,7 +380,7 @@ export function OsmMinimap({
   };
 
   return (
-    <div className="pointer-events-auto ort-glass rounded-xl p-1.5 flex flex-col gap-1 shadow-2xl">
+    <div className="pointer-events-auto naut-glass rounded-xl p-1.5 flex flex-col gap-1 shadow-2xl">
       <div className="relative rounded-lg overflow-hidden border border-[#f2ede2]/10">
         <canvas
           ref={canvasRef}

@@ -1,4 +1,4 @@
-import { PlaceCapsule, PlaceId, ResolvedWeatherState } from '../types/ort';
+import { PlaceCapsule, PlaceId, ResolvedWeatherState } from '../types/naut';
 import { describeWmoCode } from './weatherResolver';
 import { waitForRegionalPrefetch } from './weatherResolver';
 

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { MeshReflectorMaterial } from '@react-three/drei';
-import { ResolvedWeatherState } from '../../../types/ort';
+import { ResolvedWeatherState } from '../../../types/naut';
 
 interface ArchitecturalWindowProps {
   position: [number, number, number];

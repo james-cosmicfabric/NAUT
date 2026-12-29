@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { PlaceCapsule, ResolvedWeatherState, SolarState, TerrainProvenance } from '../../../types/ort';
+import { PlaceCapsule, ResolvedWeatherState, SolarState, TerrainProvenance } from '../../../types/naut';
 import { usePBRMaterial } from '../../../graphics/pbrTextureFactory';
 import { BotanicalTuftField, RealisticConiferField } from '../../../graphics/botanicalFactory';
 import { useFracturedRockGeometry } from '../../../graphics/rockFactory';

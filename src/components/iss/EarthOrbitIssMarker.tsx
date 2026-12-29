@@ -164,7 +164,7 @@ export function EarthOrbitIssMarker({
               style={{ pointerEvents: 'none' }}
               zIndexRange={[22, 0]}
             >
-              <div className="ort-glass rounded-md px-3.5 py-2.5 shadow-2xl whitespace-nowrap animate-ort-fade min-w-[235px] border-[#7dd3fc]/35">
+              <div className="naut-glass rounded-md px-3.5 py-2.5 shadow-2xl whitespace-nowrap animate-naut-fade min-w-[235px] border-[#7dd3fc]/35">
                 <div className="flex items-center justify-between gap-4">
                   <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#7dd3fc]">
                     ISS · USOS · 25544

@@ -215,7 +215,7 @@ export function PlanetaryAtmospherePins({
                 style={{ pointerEvents: 'none' }}
                 zIndexRange={[18, 0]}
               >
-                <div className="ort-glass-subtle rounded-full px-2.5 py-0.5 flex items-center gap-1.5 font-mono text-[8.5px] tracking-[0.08em] uppercase whitespace-nowrap text-[#ffd58a] border-[#ffd58a]/60 animate-ort-fade">
+                <div className="naut-glass-subtle rounded-full px-2.5 py-0.5 flex items-center gap-1.5 font-mono text-[8.5px] tracking-[0.08em] uppercase whitespace-nowrap text-[#ffd58a] border-[#ffd58a]/60 animate-naut-fade">
                   <span
                     className="inline-block w-1.5 h-1.5 rounded-full"
                     style={{ backgroundColor: isSel ? '#ffd58a' : color }}

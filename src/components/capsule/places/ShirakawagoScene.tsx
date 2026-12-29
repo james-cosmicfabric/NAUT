@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { PlaceCapsule, ResolvedWeatherState, SolarState, TerrainProvenance } from '../../../types/ort';
+import { PlaceCapsule, ResolvedWeatherState, SolarState, TerrainProvenance } from '../../../types/naut';
 import { usePBRMaterial } from '../../../graphics/pbrTextureFactory';
 import { BotanicalTuftField, RealisticConiferField } from '../../../graphics/botanicalFactory';
 import { useFracturedRockGeometry } from '../../../graphics/rockFactory';

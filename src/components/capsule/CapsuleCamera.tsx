@@ -6,7 +6,7 @@ import {
   OsmSceneData,
   PlaceCapsule,
   PlaceViewpoint,
-} from '../../types/ort';
+} from '../../types/naut';
 import { DecodedRealTerrain, sampleTerrainRelHeight } from '../../graphics/realTerrainEngine';
 import {
   findNearestRoadName,

@@ -1,6 +1,6 @@
 import { MouseEvent as ReactMouseEvent, useEffect, useRef, useState } from 'react';
 import { CloudRain, FileText, Globe2, Keyboard, X, Zap } from 'lucide-react';
-import { PlaceCapsule, ResolvedWeatherState } from '../types/ort';
+import { PlaceCapsule, ResolvedWeatherState } from '../types/naut';
 
 interface AmbipresenceDesktopProps {
   place: PlaceCapsule;
@@ -155,7 +155,7 @@ export function AmbipresenceDesktop({
         <button
           type="button"
           onClick={onToggleInputRoute}
-          className={`ort-glass rounded-full px-4 py-1.5 flex items-center gap-2 font-mono text-[10.5px] tracking-[0.12em] uppercase transition-all ${
+          className={`naut-glass rounded-full px-4 py-1.5 flex items-center gap-2 font-mono text-[10.5px] tracking-[0.12em] uppercase transition-all ${
             worldInteractive
               ? 'border-[#8dc2b5]/80 text-[#a9d5cb] shadow-[0_0_24px_rgba(141,194,181,0.28)]'
               : 'border-[#ffb14d]/60 text-[#f5d293]'
@@ -170,7 +170,7 @@ export function AmbipresenceDesktop({
         <button
           type="button"
           onClick={onExitDesktop}
-          className="ort-glass-subtle hover:border-[#f2ede2]/35 rounded-full px-3 py-1.5 font-mono text-[10px] tracking-[0.1em] uppercase text-[#e8e3d9]"
+          className="naut-glass-subtle hover:border-[#f2ede2]/35 rounded-full px-3 py-1.5 font-mono text-[10px] tracking-[0.1em] uppercase text-[#e8e3d9]"
         >
           Exit Desktop [Tab]
         </button>

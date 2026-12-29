@@ -1,4 +1,4 @@
-import { PlaceCapsule, ResolvedWeatherState } from '../types/ort';
+import { PlaceCapsule, ResolvedWeatherState } from '../types/naut';
 
 export type StormPhaseId = 'gathering' | 'squall' | 'sunbreak' | 'clearing';
 

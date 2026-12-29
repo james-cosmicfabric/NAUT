@@ -28,7 +28,7 @@ export function SolarMinimap({ date, activePlanet, playerPositionAu, isTraveling
   const timeLabel = `${utcDateStr} ${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')} UTC`;
 
   return (
-    <section className={`ort-glass rounded-xl p-2 transition-[width] duration-300 ${expanded ? 'w-[256px]' : 'w-[196px]'}`} aria-label="Current solar system positions">
+    <section className={`naut-glass rounded-xl p-2 transition-[width] duration-300 ${expanded ? 'w-[256px]' : 'w-[196px]'}`} aria-label="Current solar system positions">
       <header className="px-1 flex items-center justify-between gap-2 font-mono text-[8.5px] tracking-[0.12em] uppercase text-[#b9b4aa]/80" title="Reference frame: ECLIPJ2000 | Ephemeris: Live NASA/JPL Keplerian fit">
         <span className="whitespace-nowrap truncate">ECLIPJ2000 · LIVE</span>
         <div className="flex items-center gap-1 shrink-0">

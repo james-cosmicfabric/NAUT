@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { ResolvedWeatherState } from '../../../types/ort';
+import { ResolvedWeatherState } from '../../../types/naut';
 
 /**
  * Darkens albedo and boosts glossy sheen smoothly when surfaces are wet from rain/mist.

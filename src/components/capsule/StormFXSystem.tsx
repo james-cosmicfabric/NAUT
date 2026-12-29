@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { ResolvedWeatherState, SolarState } from '../../types/ort';
+import { ResolvedWeatherState, SolarState } from '../../types/naut';
 import { ambientAudio } from '../../services/ambientAudioEngine';
 
 export interface LightningStrikeEvent {

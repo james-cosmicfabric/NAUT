@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PLACE_MAP, PLACE_REGISTRY } from './data/placeRegistry';
-import { GameMode, PlaceCapsule, PlaceId, ResolvedWeatherState } from './types/ort';
+import { GameMode, PlaceCapsule, PlaceId, ResolvedWeatherState } from './types/naut';
 import { fetchPlaceWeather, prefetchAllPlacesWeather } from './services/weatherResolver';
 import { ambientAudio, ambientAudioParamsFromWeather } from './services/ambientAudioEngine';
 import { GlobeView } from './components/globe/GlobeView';

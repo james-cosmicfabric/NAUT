@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import * as THREE from 'three';
-import { ResolvedWeatherState, SolarState } from '../types/ort';
+import { ResolvedWeatherState, SolarState } from '../types/naut';
 
 interface RealisticAtmosphereProps {
   weather: ResolvedWeatherState;

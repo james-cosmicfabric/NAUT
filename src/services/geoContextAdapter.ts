@@ -1,4 +1,4 @@
-import { OsmFootprint } from '../types/ort';
+import { OsmFootprint } from '../types/naut';
 
 const osmCache = new Map<string, OsmFootprint[]>();
 

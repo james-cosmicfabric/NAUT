@@ -1,4 +1,4 @@
-import { PlaceId, ShelterZoneDef, WeatherBeaconDef } from '../types/ort';
+import { PlaceId, ShelterZoneDef, WeatherBeaconDef } from '../types/naut';
 
 export interface PlaceGameConfig {
   shelterZones: ShelterZoneDef[];

@@ -28,7 +28,7 @@ import {
   SolarState,
   TerrainProvenance,
   WeatherBeaconDef,
-} from '../../types/ort';
+} from '../../types/naut';
 import { formatCoordinates } from '../../data/placeRegistry';
 import { degToCardinal } from '../../services/solarMath';
 import { formatHonestVisibility, SIMULATION_PRESETS } from '../../services/weatherResolver';
@@ -184,8 +184,8 @@ function OpticalCompassBar({
 
   return (
     <div className="hidden lg:flex flex-col items-center gap-1 pointer-events-none select-none">
-      <div className="ort-glass-subtle rounded-full px-4 py-1.5 w-[332px] overflow-hidden relative">
-        <div className="ort-compass-mask relative h-4 overflow-hidden flex items-center justify-center">
+      <div className="naut-glass-subtle rounded-full px-4 py-1.5 w-[332px] overflow-hidden relative">
+        <div className="naut-compass-mask relative h-4 overflow-hidden flex items-center justify-center">
           {/* Scrolling degree ribbon anchored at center */}
           <div
             ref={ribbonRef}
@@ -252,7 +252,7 @@ function OpticalCompassBar({
         </div>
       </div>
 
-      <div className="ort-glass-subtle rounded-full px-2.5 py-0.5 flex items-center gap-2 font-mono text-[9.5px] tracking-[0.1em] text-[#f4f1ea]/90 tabular-nums">
+      <div className="naut-glass-subtle rounded-full px-2.5 py-0.5 flex items-center gap-2 font-mono text-[9.5px] tracking-[0.1em] text-[#f4f1ea]/90 tabular-nums">
         <span ref={headingTextRef}>000° N</span>
         <span className="opacity-35">·</span>
         <span ref={focalTextRef} className="text-[#95cbc0]">35mm</span>
@@ -307,7 +307,7 @@ export function CapsuleHUD({
     return (
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-end p-5 sm:p-7 select-none">
         <div className="flex items-center justify-between gap-4">
-          <div className="pointer-events-auto ort-glass-subtle rounded-full px-4 py-1.5 flex items-center gap-3 text-[11px] font-mono text-[#f4f1ea]/60 hover:text-[#f4f1ea] transition-opacity duration-300 opacity-55 hover:opacity-100">
+          <div className="pointer-events-auto naut-glass-subtle rounded-full px-4 py-1.5 flex items-center gap-3 text-[11px] font-mono text-[#f4f1ea]/60 hover:text-[#f4f1ea] transition-opacity duration-300 opacity-55 hover:opacity-100">
             <span className="font-sans font-medium tracking-wide">{place.identity.name}</span>
             <span className="opacity-35">·</span>
             <span className="tabular-nums">{Math.round(weather.temperatureC)}°C</span>
@@ -324,14 +324,14 @@ export function CapsuleHUD({
               type="button"
               onClick={onToggleAudio}
               title={audioEnabled ? 'Mute soundscape' : 'Enable soundscape'}
-              className="ort-glass-subtle rounded-full p-2 text-[#f4f1ea] hover:border-[#8dc2b5]/50 transition-colors"
+              className="naut-glass-subtle rounded-full p-2 text-[#f4f1ea] hover:border-[#8dc2b5]/50 transition-colors"
             >
               {audioEnabled ? <Volume2 className="w-3.5 h-3.5 text-[#8dc2b5]" /> : <VolumeX className="w-3.5 h-3.5" />}
             </button>
             <button
               type="button"
               onClick={onToggleStudyMode}
-              className="ort-glass-subtle rounded-full px-3 py-1.5 flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-[#f4f1ea] hover:border-[#8dc2b5]/50 transition-colors"
+              className="naut-glass-subtle rounded-full px-3 py-1.5 flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-[#f4f1ea] hover:border-[#8dc2b5]/50 transition-colors"
             >
               <Eye className="w-3.5 h-3.5" />
               <span>EXIT STUDY</span>
@@ -346,17 +346,17 @@ export function CapsuleHUD({
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-7 select-none">
       {/* Top Row: Back + Place Header | Optical Compass | Preview Override */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-4">
-        <div className="pointer-events-auto flex flex-col items-start gap-2.5 animate-ort-fade">
+        <div className="pointer-events-auto flex flex-col items-start gap-2.5 animate-naut-fade">
           <button
             type="button"
             onClick={onBackToAtlas}
-            className="ort-glass-subtle hover:border-[#f2ede2]/30 transition-all rounded-full pl-2.5 pr-3.5 py-1.5 flex items-center gap-1.5 text-[11.5px] font-mono tracking-[0.08em] text-[#e8e3d9]"
+            className="naut-glass-subtle hover:border-[#f2ede2]/30 transition-all rounded-full pl-2.5 pr-3.5 py-1.5 flex items-center gap-1.5 text-[11.5px] font-mono tracking-[0.08em] text-[#e8e3d9]"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-[#8dc2b5]" />
             <span>Atlas</span>
           </button>
 
-          <div className="ort-glass-subtle rounded-xl px-4 py-2.5">
+          <div className="naut-glass-subtle rounded-xl px-4 py-2.5">
             <div className="flex items-baseline gap-2.5 flex-wrap">
               <h1 className="text-[19px] sm:text-[22px] font-medium tracking-tight text-[#f4f1ea] leading-none">
                 {hideIdentity ? 'Unidentified Location' : place.identity.name}
@@ -387,7 +387,7 @@ export function CapsuleHUD({
         {/* Right Column: Preview Override Pill + Interactive OSM Minimap */}
         <div className="flex flex-col items-end gap-2">
           {weather.isOverride && (
-            <div className="pointer-events-auto animate-ort-fade ort-glass border-[#d9a45b]/50 rounded-full px-3.5 py-1.5 flex items-center gap-2 text-[10.5px] font-mono text-[#f2cb8e] whitespace-nowrap">
+            <div className="pointer-events-auto animate-naut-fade naut-glass border-[#d9a45b]/50 rounded-full px-3.5 py-1.5 flex items-center gap-2 text-[10.5px] font-mono text-[#f2cb8e] whitespace-nowrap">
               <FlaskConical className="w-3.5 h-3.5 shrink-0" />
               <span>PREVIEW OVERRIDE</span>
               <button
@@ -416,8 +416,8 @@ export function CapsuleHUD({
 
       {/* Subtle transient navigation hint */}
       {showLookHint && !desktopMode && (
-        <div className="pointer-events-none self-center mb-auto mt-5 animate-ort-fade">
-          <div className="ort-glass-subtle rounded-full px-3.5 py-1 text-[10px] font-mono tracking-[0.14em] text-[#ebe6dc]/85 uppercase">
+        <div className="pointer-events-none self-center mb-auto mt-5 animate-naut-fade">
+          <div className="naut-glass-subtle rounded-full px-3.5 py-1 text-[10px] font-mono tracking-[0.14em] text-[#ebe6dc]/85 uppercase">
             WASD / Arrows to walk · Drag to look · Click minimap
           </div>
         </div>
@@ -425,9 +425,9 @@ export function CapsuleHUD({
 
       {/* Bottom Row: Provenance Dock & Precision Control Cluster */}
       <div className="flex flex-col-reverse md:flex-row md:items-end justify-between gap-4">
-        <div className="pointer-events-auto w-full md:max-w-[490px] flex flex-col gap-2 animate-ort-fade">
+        <div className="pointer-events-auto w-full md:max-w-[490px] flex flex-col gap-2 animate-naut-fade">
           {dossierOpen && (
-            <div className="ort-glass rounded-xl p-4 text-[11.5px] leading-relaxed text-[#dbd6cc] animate-ort-fade space-y-2.5 max-h-[58vh] overflow-y-auto ort-no-scrollbar">
+            <div className="naut-glass rounded-xl p-4 text-[11.5px] leading-relaxed text-[#dbd6cc] animate-naut-fade space-y-2.5 max-h-[58vh] overflow-y-auto naut-no-scrollbar">
               {/* 1. Geography & Cartography */}
               <div>
                 <div className="font-mono text-[9.5px] tracking-[0.16em] text-[#8dc2b5] uppercase mb-1">
@@ -520,7 +520,7 @@ export function CapsuleHUD({
           )}
 
           {/* Compact Telemetry & Provenance Strip */}
-          <div className="ort-glass rounded-xl px-4 py-3">
+          <div className="naut-glass rounded-xl px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[13.5px] font-medium text-[#f4f1ea]">
@@ -614,7 +614,7 @@ export function CapsuleHUD({
         {/* Bottom-Right Optical Control Bar */}
         <div className="pointer-events-auto relative flex flex-col items-end gap-2">
           {labOpen && (
-            <div className="ort-glass rounded-xl p-3.5 w-[280px] animate-ort-fade space-y-3 mb-1">
+            <div className="naut-glass rounded-xl p-3.5 w-[280px] animate-naut-fade space-y-3 mb-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[10px] tracking-[0.14em] text-[#8dc2b5] uppercase flex items-center gap-1.5 whitespace-nowrap">
                   <FlaskConical className="w-3 h-3 shrink-0" />
@@ -656,13 +656,13 @@ export function CapsuleHUD({
                   Optional Geo-Context Adapters
                 </div>
                 <label
-                  htmlFor="ort-osm-toggle"
+                  htmlFor="naut-osm-toggle"
                   className="flex items-center justify-between gap-2 text-[11px] text-[#dcd7cc] cursor-pointer"
                 >
                   <span>OSM Building Footprints</span>
                   <span className="relative inline-flex items-center">
                     <input
-                      id="ort-osm-toggle"
+                      id="naut-osm-toggle"
                       name="osmFootprints"
                       type="checkbox"
                       checked={geoContext.osmEnabled}
@@ -684,7 +684,7 @@ export function CapsuleHUD({
                 )}
                 <div>
                   <input
-                    id="ort-panorama-url"
+                    id="naut-panorama-url"
                     name="panoramaUrl"
                     type="url"
                     aria-label="Licensed 360 degree panorama URL"
@@ -700,7 +700,7 @@ export function CapsuleHUD({
             </div>
           )}
 
-          <div className="ort-glass rounded-full p-1 flex items-center gap-1">
+          <div className="naut-glass rounded-full p-1 flex items-center gap-1">
             <button
               type="button"
               onClick={onToggleAudio}

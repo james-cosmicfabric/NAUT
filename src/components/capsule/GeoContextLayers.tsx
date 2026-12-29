@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as THREE from 'three';
-import { OsmFootprint } from '../../types/ort';
+import { OsmFootprint } from '../../types/naut';
 
 export function OsmFootprintLayer({ footprints }: { footprints: OsmFootprint[] }) {
   if (!footprints.length) return null;

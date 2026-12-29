@@ -5,7 +5,7 @@ import {
   OsmSceneData,
   PlaceCapsule,
   ResolvedWeatherState,
-} from '../../types/ort';
+} from '../../types/naut';
 import { usePBRMaterial } from '../../graphics/pbrTextureFactory';
 import { DecodedRealTerrain, sampleTerrainRelHeight } from '../../graphics/realTerrainEngine';
 
