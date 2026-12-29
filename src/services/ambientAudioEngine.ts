@@ -874,6 +874,92 @@ class AmbientAudioEngine {
     src.start(now, Math.random() * 4.5, 0.14);
   }
 
+  public setIssSoundscape(mode: 'cabin' | 'eva' | null): void {
+    if (mode === null) {
+      this.stopPlanetNodes();
+      this.rampPlanetGain(0, 0.5);
+      this.currentPlanet = null;
+      return;
+    }
+    this.ensureAudioReady();
+    this.isEnabled = true;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.masterGain.gain.setTargetAtTime(0.55, this.ctx.currentTime, 0.3);
+    }
+    this.stopPlanetNodes();
+    if (!this.ctx || !this.planetGain) return;
+    const dest = this.planetGain;
+    const stops: Array<() => void> = [];
+
+    if (mode === 'cabin') {
+      // Gentle realistic ISS ECLSS ventilation fan & avionics rack hum
+      stops.push(this.startNoise(dest, { type: 'bandpass', freq: 175, q: 1.4, gain: 0.018, lfoFreq: 0.06, lfoDepth: 0.002 }));
+      stops.push(this.startNoise(dest, { type: 'bandpass', freq: 410, q: 2.1, gain: 0.009, lfoFreq: 0.09, lfoDepth: 0.001 }));
+      stops.push(this.startDrone(dest, { freq: 120, type: 'sine', gain: 0.0055, lfoFreq: 0.04, lfoDepth: 0.0008 }));
+      stops.push(this.startDrone(dest, { freq: 240, type: 'triangle', gain: 0.0018 }));
+    } else {
+      // Vacuum exterior: ultra-quiet muffled suit helmet O2 flow & soft comm hum
+      stops.push(this.startNoise(dest, { type: 'bandpass', freq: 340, q: 1.2, gain: 0.007, lfoFreq: 0.24, lfoDepth: 0.0025 }));
+      stops.push(this.startNoise(dest, { type: 'highpass', freq: 2400, q: 0.8, gain: 0.0018, lfoFreq: 0.14, lfoDepth: 0.0006 }));
+      stops.push(this.startDrone(dest, { freq: 64, type: 'sine', gain: 0.0025 }));
+    }
+
+    this.planetNodes = stops;
+    this.currentPlanet = null;
+    this.rampPlanetGain(0.85, 0.7);
+  }
+
+  public playAirlockCycle(mode: 'depressurize' | 'repressurize'): void {
+    if (!this.isEnabled || !this.ctx || !this.noiseBuffer || !this.masterGain) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // 1. Hatch 1/2 mechanical latch clunk
+    const clunk = (t: number, freq: number) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.42, t + 0.14);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.24, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      osc.connect(g).connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 0.2);
+    };
+
+    clunk(now + 0.36, 165);
+    clunk(now + 1.48, 195);
+
+    // 2. Pneumatic pump-down / repressurization airflow sweep (0.45s .. 1.45s)
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now + 0.42);
+
+    if (mode === 'depressurize') {
+      filter.frequency.setValueAtTime(1600, now + 0.42);
+      filter.frequency.exponentialRampToValueAtTime(180, now + 1.46);
+      g.gain.exponentialRampToValueAtTime(0.22, now + 0.56);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 1.48);
+    } else {
+      filter.frequency.setValueAtTime(220, now + 0.42);
+      filter.frequency.exponentialRampToValueAtTime(1500, now + 1.46);
+      g.gain.exponentialRampToValueAtTime(0.2, now + 0.72);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 1.48);
+    }
+
+    src.connect(filter).connect(g).connect(this.masterGain);
+    src.start(now + 0.4);
+    src.stop(now + 1.54);
+  }
+
   public playInstrumentSfx(
     kind: 'beacon' | 'shutter' | 'lock' | 'complete' | 'guess_right' | 'guess_wrong'
   ): void {

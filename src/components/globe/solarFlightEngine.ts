@@ -11,7 +11,7 @@ import {
 } from './PlanetRenderer';
 import { computeSubsolarPoint, latLonToVec3 } from '../../services/solarMath';
 
-export type SolarNavMode = 'orbit' | 'cruise' | 'free';
+export type SolarNavMode = 'orbit' | 'cruise' | 'free' | 'station';
 
 /** Comfortable orbital framing distance in scene units (Earth radius = 1). */
 export function getPlanetOrbitDistance(bodyId: PlanetId): number {
@@ -27,6 +27,7 @@ const PROFILE_NODES = 512;
 export interface SolarFlightPlan {
   originId: PlanetId | null;
   targetId: PlanetId;
+  targetKind: 'planet' | 'iss';
   startHelioPos: THREE.Vector3;
   startQuat: THREE.Quaternion;
   targetHelioPos: THREE.Vector3;
@@ -339,11 +340,152 @@ export function createSolarFlightPlan(opts: {
   return {
     originId,
     targetId,
+    targetKind: 'planet',
     startHelioPos: startHelioPos.clone(),
     startQuat: startQuat.clone(),
     targetHelioPos,
     arriveHelioPos,
     arriveOffset,
+    curve,
+    totalSeconds: targetDuration,
+    distanceAu,
+    sSamples,
+    tNormSamples,
+    speedSamples,
+    peakSpeedScene: Math.max(1e-4, peakSpeed),
+  };
+}
+
+/**
+ * Builds a collision-free curved approach spline to the International Space Station
+ * arriving 48 meters forward (-Z_local) of Harmony Node 2, clearing both the Sun and Earth.
+ */
+export function createIssFlightPlan(opts: {
+  originId: PlanetId | null;
+  startHelioPos: THREE.Vector3;
+  startQuat: THREE.Quaternion;
+  issHelioPos: THREE.Vector3;
+  issWorldQuat: THREE.Quaternion;
+  earthHelioPos: THREE.Vector3;
+  simDate: Date;
+}): SolarFlightPlan {
+  const { originId, startHelioPos, startQuat, issHelioPos, issWorldQuat, earthHelioPos, simDate } = opts;
+  const dockOffsetWorld = new THREE.Vector3(0, 0, -48 / (EARTH_RADIUS_KM * 1000)).applyQuaternion(issWorldQuat);
+  const arriveHelioPos = issHelioPos.clone().add(dockOffsetWorld);
+
+  const chord = new THREE.Vector3().subVectors(arriveHelioPos, startHelioPos);
+  const chordLen = Math.max(0.05, chord.length());
+  const chordDir = chord.clone().divideScalar(chordLen);
+  const distanceAu = chordLen / SCENE_UNITS_PER_AU;
+
+  // Radial outward from Earth at the ISS so the approach glides over the atmosphere limb cleanly
+  const radialOut = new THREE.Vector3().subVectors(arriveHelioPos, earthHelioPos).normalize();
+  const c1Dist = Math.max(0.18, Math.min(chordLen * 0.28, SCENE_UNITS_PER_AU * 12));
+  const c2Dist = Math.max(0.16, Math.min(chordLen * 0.28, 1.8));
+
+  let lateral = new THREE.Vector3().crossVectors(WORLD_UP, chordDir);
+  if (lateral.lengthSq() < 1e-6) lateral.set(1, 0, 0);
+  lateral.normalize();
+
+  const c1 = startHelioPos.clone().addScaledVector(
+    chordDir.clone().addScaledVector(lateral, 0.22).addScaledVector(WORLD_UP, 0.14).normalize(),
+    c1Dist
+  );
+  const c2 = arriveHelioPos.clone().addScaledVector(
+    radialOut.clone().multiplyScalar(0.75).addScaledVector(chordDir, -0.55).normalize(),
+    c2Dist
+  );
+
+  // Guard against clipping through Earth (keep control points >= 1.18 R_E when close)
+  const ensureAboveEarth = (pt: THREE.Vector3) => {
+    const off = pt.clone().sub(earthHelioPos);
+    const d = off.length();
+    if (d < 1.18) {
+      off.normalize().multiplyScalar(1.18);
+      pt.copy(earthHelioPos).add(off);
+    }
+  };
+  if (chordLen < 40) {
+    ensureAboveEarth(c1);
+    ensureAboveEarth(c2);
+  }
+
+  // Sun-clearance arc if coming from across the inner Solar System
+  const sunCheck = minDistToOriginOnSegment(startHelioPos, arriveHelioPos);
+  const minSafeSun = SUN_RADIUS_SCENE * 5.2;
+  if (sunCheck.dist < minSafeSun && chordLen > SUN_RADIUS_SCENE * 6) {
+    const pushDir = (sunCheck.closest.lengthSq() > 1e-4 ? sunCheck.closest.clone().normalize() : lateral.clone())
+      .addScaledVector(WORLD_UP, 0.55)
+      .normalize();
+    const clearance = Math.max(SUN_RADIUS_SCENE * 4.0, minSafeSun * 1.12 - sunCheck.dist);
+    c1.addScaledVector(pushDir, clearance * 0.85);
+    c2.addScaledVector(pushDir, clearance * 0.85);
+  }
+
+  // Also ensure origin isn't inside Sun when launching from another body
+  void originId;
+  void simDate;
+
+  const curve = new THREE.CubicBezierCurve3(
+    startHelioPos.clone(),
+    c1,
+    c2,
+    arriveHelioPos.clone()
+  );
+
+  const sSamples = new Float64Array(PROFILE_NODES);
+  const tNormSamples = new Float64Array(PROFILE_NODES);
+  const speedSamples = new Float64Array(PROFILE_NODES);
+  const arcCum = new Float64Array(PROFILE_NODES);
+
+  const targetDuration = THREE.MathUtils.clamp(2.4 + Math.log10(1 + distanceAu * 1.6) * 1.6, 2.3, 5.2);
+  const prevPt = new THREE.Vector3();
+  const curPt = new THREE.Vector3();
+  curve.getPoint(0, prevPt);
+
+  let peakSpeed = 0;
+  for (let i = 0; i < PROFILE_NODES; i++) {
+    const u = i / (PROFILE_NODES - 1);
+    const s = clusterParam(u);
+    sSamples[i] = s;
+    curve.getPoint(s, curPt);
+    if (i > 0) arcCum[i] = arcCum[i - 1] + curPt.distanceTo(prevPt);
+    prevPt.copy(curPt);
+
+    const dA = curPt.distanceTo(startHelioPos);
+    const dB = curPt.distanceTo(arriveHelioPos);
+    const depEase = 0.08 + 0.92 * smoothstep(0.0, 0.14, u);
+    const arrBrake = 0.12 + 0.88 * smoothstep(0.0, 0.24, 1 - u);
+    const v = Math.max(0.01, Math.min(3.2 * (dA + 0.04), 2.8 * (dB + 0.03)) * depEase * arrBrake);
+    speedSamples[i] = v;
+    if (v > peakSpeed) peakSpeed = v;
+  }
+
+  let totalTimeRaw = 0;
+  tNormSamples[0] = 0;
+  for (let i = 1; i < PROFILE_NODES; i++) {
+    const ds = Math.max(1e-7, arcCum[i] - arcCum[i - 1]);
+    const vAvg = Math.max(1e-7, 0.5 * (speedSamples[i - 1] + speedSamples[i]));
+    totalTimeRaw += ds / vAvg;
+    tNormSamples[i] = totalTimeRaw;
+  }
+
+  const timeScale = totalTimeRaw / Math.max(0.5, targetDuration);
+  for (let i = 0; i < PROFILE_NODES; i++) {
+    tNormSamples[i] /= Math.max(1e-6, totalTimeRaw);
+    speedSamples[i] *= timeScale;
+  }
+  peakSpeed *= timeScale;
+
+  return {
+    originId,
+    targetId: 'EARTH',
+    targetKind: 'iss',
+    startHelioPos: startHelioPos.clone(),
+    startQuat: startQuat.clone(),
+    targetHelioPos: issHelioPos.clone(),
+    arriveHelioPos,
+    arriveOffset: dockOffsetWorld,
     curve,
     totalSeconds: targetDuration,
     distanceAu,

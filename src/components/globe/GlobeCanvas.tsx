@@ -15,6 +15,7 @@ import {
 } from '../../services/solarMath';
 import {
   bodyPosition,
+  EARTH_RADIUS_KM,
   PLANET_BY_ID,
   PLANET_CATALOG,
   planetRadiusScene,
@@ -27,6 +28,7 @@ import {
 } from './PlanetRenderer';
 import {
   computeArrivalOffset,
+  createIssFlightPlan,
   createSolarFlightPlan,
   formatSolarDistance,
   formatSolarSpeed,
@@ -41,6 +43,25 @@ import {
   PlanetaryAtmospherePins,
   type PlanetaryLandmark,
 } from './SolarExplorationLayers';
+import {
+  computeIssWorldTransform,
+  type IssTelemetryState,
+} from '../../services/issOrbitalService';
+import { useSpaceStationScene } from '../iss/SpaceStationModel';
+import { EarthOrbitIssMarker } from '../iss/EarthOrbitIssMarker';
+import {
+  AIRLOCK_Z,
+  CUPOLA_X,
+  CUPOLA_Z,
+  OUTER_HATCH_X,
+  createInitialAirlockState,
+  stepAirlockState,
+  stepAstronautZeroG,
+  triggerAirlockCycle,
+  type AirlockState,
+  type IssViewPreset,
+} from '../iss/issPhysics';
+import type { IssFrameSnapshot } from '../iss/SpaceStationHUD';
 
 export interface SpatialPlanetProjection {
   id: PlanetId;
@@ -54,6 +75,18 @@ export interface SpatialPlanetProjection {
   angularPx: number;
 }
 
+export interface SpatialIssProjection {
+  sx: number;
+  sy: number;
+  inFront: boolean;
+  inViewport: boolean;
+  occluded: boolean;
+  distKm: number;
+  distAu: number;
+  bearingDeltaDeg: number;
+  state: IssTelemetryState;
+}
+
 export interface SpatialFrameData {
   width: number;
   height: number;
@@ -61,6 +94,7 @@ export interface SpatialFrameData {
   navMode: SolarNavMode;
   isTraveling: boolean;
   travelTargetId: PlanetId | null;
+  travelingToIss: boolean;
   playerPositionAu: { x: number; y: number };
   sunBearingDeltaDeg: number;
   sunInFront: boolean;
@@ -73,6 +107,7 @@ export interface SpatialFrameData {
   canCaptureOrbit: boolean;
   progress: number;
   planets: SpatialPlanetProjection[];
+  iss: SpatialIssProjection | null;
 }
 
 interface GlobeCanvasProps {
@@ -82,6 +117,15 @@ interface GlobeCanvasProps {
   showWeatherLayer: boolean;
   isActive: boolean;
   activePlanet: PlanetId;
+  issSelected?: boolean;
+  issTravelSeq?: number;
+  onSelectIss?: () => void;
+  onIssFrameRef?: MutableRefObject<((snapshot: IssFrameSnapshot) => void) | null>;
+  onIssAirlockNotice?: (message: string | null) => void;
+  onIssAirlockSound?: (mode: 'depressurize' | 'repressurize') => void;
+  issPresetReq?: { preset: IssViewPreset; seq: number } | null;
+  issAirlockTriggerSeq?: number;
+  issExitSeq?: number;
   /** True while a planet-to-planet travel cinematic is in progress. */
   warping: boolean;
   instantJumpSeq?: number;
@@ -314,13 +358,23 @@ function PlanetaryMoons({
 
 /**
  * Directional Rayleigh atmospheric limb halo glowing brightly on the sunlit arc.
+ * Smoothly transitions to a razor-thin 121 km limb shell inside LEO so the ISS
+ * always orbits strictly outside the BackSide sphere with crisp curvature.
  */
-function RayleighAtmosphereHalo({ sunDir }: { sunDir: THREE.Vector3 }) {
+function RayleighAtmosphereHalo({
+  sunDirRef,
+  earthCenterDistRef,
+}: {
+  sunDirRef: MutableRefObject<THREE.Vector3>;
+  earthCenterDistRef: MutableRefObject<number>;
+}) {
+  const meshRef = useRef<THREE.Mesh>(null);
   const mat = useMemo(() => {
     return new THREE.ShaderMaterial({
       uniforms: {
-        uSunDir: { value: sunDir.clone().normalize() },
+        uSunDir: { value: sunDirRef.current.clone().normalize() },
         uIntensity: { value: 1.0 },
+        uLeoBlend: { value: 0.0 },
       },
       vertexShader: `
         varying vec3 vWorldNormal;
@@ -334,19 +388,24 @@ function RayleighAtmosphereHalo({ sunDir }: { sunDir: THREE.Vector3 }) {
       fragmentShader: `
         uniform vec3 uSunDir;
         uniform float uIntensity;
+        uniform float uLeoBlend;
         varying vec3 vWorldNormal;
         varying vec3 vWorldPos;
         void main() {
           vec3 viewDir = normalize(cameraPosition - vWorldPos + vec3(1e-7));
-          float rimRaw = clamp(0.62 - dot(vWorldNormal, viewDir), 0.0, 1.0);
-          float rim = pow(rimRaw, 4.2) * smoothstep(0.0, 0.42, rimRaw);
+          float ndv = dot(vWorldNormal, viewDir);
+          float rimRaw = clamp(0.62 - ndv, 0.0, 1.0);
+          float orbitRim = pow(rimRaw, 4.2) * smoothstep(0.0, 0.42, rimRaw);
+          float leoRim = pow(clamp(-ndv / 0.195, 0.0, 1.0), 2.3);
+          float rim = mix(orbitRim, leoRim, uLeoBlend);
+
           float sunDot = dot(vWorldNormal, normalize(uSunDir));
-          float sunSide = smoothstep(-0.06, 0.38, sunDot);
+          float sunSide = smoothstep(-0.08, 0.36, sunDot);
           vec3 dayBlue = vec3(0.34, 0.66, 1.0);
           vec3 duskTint = vec3(0.95, 0.56, 0.34);
           float twilight = exp(-pow(sunDot * 5.0, 2.0)) * sunSide;
-          vec3 col = mix(dayBlue, duskTint, twilight * 0.32) * (0.35 + sunSide * 1.05);
-          float alpha = rim * sunSide * uIntensity * 0.88;
+          vec3 col = mix(dayBlue, duskTint, twilight * 0.36) * (0.35 + sunSide * 1.08);
+          float alpha = rim * sunSide * uIntensity * mix(0.88, 1.05, uLeoBlend);
           gl_FragColor = vec4(col, max(alpha, 0.0));
         }
       `,
@@ -358,19 +417,23 @@ function RayleighAtmosphereHalo({ sunDir }: { sunDir: THREE.Vector3 }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    mat.uniforms.uSunDir.value.copy(sunDir).normalize();
-  }, [mat, sunDir]);
-
   useFrame(() => {
+    mat.uniforms.uSunDir.value.copy(sunDirRef.current).normalize();
     mat.uniforms.uIntensity.value = getDebugSettings().earthHalo;
+    const d = earthCenterDistRef.current;
+    const leoBlend = 1.0 - THREE.MathUtils.smoothstep(d, 1.1, 1.45);
+    mat.uniforms.uLeoBlend.value = leoBlend;
+    if (meshRef.current) {
+      const s = THREE.MathUtils.lerp(1.068, 1.019, leoBlend);
+      meshRef.current.scale.setScalar(s);
+    }
   });
 
   useEffect(() => () => mat.dispose(), [mat]);
 
   return (
-    <mesh scale={1.068} material={mat}>
-      <sphereGeometry args={[GLOBE_RADIUS, 64, 64]} />
+    <mesh ref={meshRef} scale={1.068} material={mat}>
+      <sphereGeometry args={[GLOBE_RADIUS, 160, 112]} />
     </mesh>
   );
 }
@@ -381,11 +444,11 @@ function RayleighAtmosphereHalo({ sunDir }: { sunDir: THREE.Vector3 }) {
  * Sampled at exact static geographic UVs with 3D object-space FBM breakup (zero seam/pinch).
  */
 function LiveEarthWeatherLayer({
-  sunDir,
+  sunDirRef,
   weatherTex,
   visible,
 }: {
-  sunDir: THREE.Vector3;
+  sunDirRef: MutableRefObject<THREE.Vector3>;
   weatherTex: THREE.DataTexture | null;
   visible: boolean;
 }) {
@@ -403,7 +466,7 @@ function LiveEarthWeatherLayer({
     return new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
-        uSunDir: { value: sunDir.clone().normalize() },
+        uSunDir: { value: sunDirRef.current.clone().normalize() },
         uWeatherTex: { value: emptyTex },
         uOpacity: { value: 0 },
       },
@@ -540,14 +603,14 @@ function LiveEarthWeatherLayer({
     opacityRef.current = THREE.MathUtils.lerp(opacityRef.current, targetOpacity, 1 - Math.exp(-dt * 4.5));
     if (matRef.current) {
       matRef.current.uniforms.uTime.value = clock.getElapsedTime();
-      matRef.current.uniforms.uSunDir.value.copy(sunDir).normalize();
+      matRef.current.uniforms.uSunDir.value.copy(sunDirRef.current).normalize();
       matRef.current.uniforms.uOpacity.value = opacityRef.current;
     }
   });
 
   return (
     <mesh scale={1.009} renderOrder={2}>
-      <sphereGeometry args={[GLOBE_RADIUS, 96, 64]} />
+      <sphereGeometry args={[GLOBE_RADIUS, 160, 112]} />
       <primitive object={cloudMat} ref={matRef} attach="material" />
     </mesh>
   );
@@ -1051,6 +1114,15 @@ function GlobeScene({
   showWeatherLayer,
   isActive,
   activePlanet,
+  issSelected = false,
+  issTravelSeq = 0,
+  onSelectIss,
+  onIssFrameRef,
+  onIssAirlockNotice,
+  onIssAirlockSound,
+  issPresetReq = null,
+  issAirlockTriggerSeq = 0,
+  issExitSeq = 0,
   warping,
   instantJumpSeq = 0,
   freeFlightToggleSeq = 0,
@@ -1074,6 +1146,7 @@ function GlobeScene({
   const { camera, size, gl } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const globeMeshRef = useRef<THREE.Mesh>(null);
+  const earthRotatingGroupRef = useRef<THREE.Group>(null);
   const sunGroupRef = useRef<THREE.Group | null>(null);
   const planetGroupRefs = useRef<Partial<Record<PlanetId, THREE.Group | null>>>({});
   const downPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -1128,14 +1201,44 @@ function GlobeScene({
 
   const [renderedPlanet, setRenderedPlanet] = useState<PlanetId>(activePlanet);
 
+  // 1:1 Metric ISS Foreground Scene & Camera
+  const issHandle = useSpaceStationScene();
+  const issCamera = useMemo(() => new THREE.PerspectiveCamera(64, 16 / 9, 0.08, 2500), []);
+  const issPosRef = useRef(new THREE.Vector3(-3.8, -0.35, 7.0));
+  const issVelRef = useRef(new THREE.Vector3());
+  const issYawRef = useRef(Math.PI / 2);
+  const issPitchRef = useRef(-0.78);
+  const issFovRef = useRef(64);
+  const issAirlockRef = useRef<AirlockState>(createInitialAirlockState());
+  const issKeysRef = useRef<Set<string>>(new Set());
+  const issFgActiveRef = useRef(false);
+  const [issFgActiveState, setIssFgActiveState] = useState(false);
+  const setIssFgActive = (active: boolean) => {
+    if (issFgActiveRef.current === active) return;
+    issFgActiveRef.current = active;
+    setIssFgActiveState(active);
+  };
+  const prevIssTravelSeqRef = useRef(issTravelSeq);
+  const prevIssPresetSeqRef = useRef(issPresetReq?.seq ?? 0);
+  const prevIssAirlockSeqRef = useRef(issAirlockTriggerSeq);
+  const prevIssExitSeqRef = useRef(issExitSeq);
+
   // Reusable scratch vectors for 60fps useFrame (zero GC churn)
   const simDateRef = useRef(new Date());
+  const liveEarthSunDirRef = useRef(sunDirectionForBody('EARTH', new Date()));
+  const earthCenterDistRef = useRef(getPlanetOrbitDistance('EARTH'));
+  const liveEarthQuatRef = useRef(new THREE.Quaternion());
   const tmpVecA = useMemo(() => new THREE.Vector3(), []);
   const tmpVecB = useMemo(() => new THREE.Vector3(), []);
+  const tmpVecC = useMemo(() => new THREE.Vector3(), []);
   const tmpProj = useMemo(() => new THREE.Vector3(), []);
   const tmpForward = useMemo(() => new THREE.Vector3(), []);
   const tmpRight = useMemo(() => new THREE.Vector3(), []);
   const tmpEuler = useMemo(() => new THREE.Euler(0, 0, 0, 'YXZ'), []);
+  const tmpQuat = useMemo(() => new THREE.Quaternion(), []);
+  const tmpIssInvQuat = useMemo(() => new THREE.Quaternion(), []);
+  const tmpHatchProj = useMemo(() => new THREE.Vector3(), []);
+  const tmpStationCamFwd = useMemo(() => new THREE.Vector3(), []);
 
   // Stable date snapshot for memoized alignment & per-frame sun directions.
   const initialDate = useMemo(() => new Date(), []);
@@ -1144,6 +1247,10 @@ function GlobeScene({
     () => computeEarthQuaternion(initialDate, earthSunDir),
     [initialDate, earthSunDir]
   );
+  useEffect(() => {
+    liveEarthQuatRef.current.copy(earthQuat);
+    liveEarthSunDirRef.current.copy(earthSunDir);
+  }, [earthQuat, earthSunDir]);
 
   // Per-planet sun direction vectors (updated in useFrame without re-renders).
   const planetSunDirs = useMemo(() => {
@@ -1160,6 +1267,83 @@ function GlobeScene({
       return sceneOriginRef.current.clone().add(camera.position);
     }
     return sceneOriginRef.current.clone();
+  };
+
+  // Helper: reset astronaut to the iconic Tranquility → Cupola entry view
+  const resetAstronautToCupolaEntry = () => {
+    issPosRef.current.set(-3.85, -0.32, 7.0);
+    issVelRef.current.set(0, 0, 0);
+    issYawRef.current = Math.PI / 2; // look toward -X (Port/Tranquility/Cupola)
+    issPitchRef.current = -0.82;
+    issFovRef.current = 64;
+    issAirlockRef.current = createInitialAirlockState();
+    issKeysRef.current.clear();
+  };
+
+  // Helper: initiate curved spline approach to the moving ISS
+  const startCruiseToIss = (instant = false) => {
+    const nowDate = simDateRef.current;
+    const earthHelio = bodyPosition('EARTH', nowDate);
+    const curEarthSun = sunDirectionForBody('EARTH', nowDate);
+    const curEarthQuat = computeEarthQuaternion(nowDate, curEarthSun);
+    const issXf = computeIssWorldTransform(nowDate, earthHelio, curEarthQuat, curEarthSun);
+    const startHelio = getCurrentShipHelioPos();
+
+    landmarkGoalDirRef.current = null;
+    onSelectLandmark?.(null);
+
+    if (instant) {
+      activePlanRef.current = null;
+      resetAstronautToCupolaEntry();
+      setRenderedPlanet('EARTH');
+      flightTargetRef.current = 'EARTH';
+      setIssFgActive(true);
+      setNavModeBoth('station');
+      onWarpStateChange?.(false);
+      onFlightSpeedRef?.current?.(0, 0);
+      return;
+    }
+
+    const plan = createIssFlightPlan({
+      originId: navModeRef.current === 'orbit' ? renderedPlanet : null,
+      startHelioPos: startHelio,
+      startQuat: camera.quaternion.clone(),
+      issHelioPos: issXf.helioPos,
+      issWorldQuat: issXf.worldQuat,
+      earthHelioPos: earthHelio,
+      simDate: nowDate,
+    });
+
+    activePlanRef.current = plan;
+    cruiseElapsedRef.current = 0;
+    cruiseThrottleRef.current = 1.0;
+    freeLookYawRef.current = 0;
+    freeLookPitchRef.current = 0;
+    flightTargetRef.current = 'EARTH';
+    sceneOriginRef.current.copy(startHelio);
+    camera.position.set(0, 0, 0);
+    setRenderedPlanet('EARTH');
+    setNavModeBoth('cruise');
+    onWarpStateChange?.(true);
+  };
+
+  // Helper: trigger 2-hatch Quest Airlock cycle with audio & feedback notice
+  const handleTriggerAirlock = () => {
+    if (navModeRef.current !== 'station') return;
+    const res = triggerAirlockCycle(issPosRef.current, issVelRef.current, issAirlockRef.current);
+    if (res.started && res.mode) {
+      onIssAirlockSound?.(res.mode);
+      onIssAirlockNotice?.(null);
+    } else if (
+      issAirlockRef.current.phase === 'pressurized' ||
+      issAirlockRef.current.phase === 'vacuum_eva'
+    ) {
+      onIssAirlockNotice?.(
+        issAirlockRef.current.phase === 'vacuum_eva'
+          ? 'Float to the Quest Airlock outer hatch (gold rails) and press [E] to re-enter'
+          : 'Hull sealed — float to Quest Airlock (Starboard) and press [E] for EVA'
+      );
+    }
   };
 
   // Helper: initiate a seamless curved spline cruise to targetId
@@ -1230,6 +1414,7 @@ function GlobeScene({
     sceneOriginRef.current.copy(startHelio);
     camera.position.set(0, 0, 0);
     setRenderedPlanet(targetId);
+    setIssFgActive(false);
     setNavModeBoth('cruise');
     onWarpStateChange?.(true);
   };
@@ -1251,6 +1436,7 @@ function GlobeScene({
     activePlanRef.current = null;
     landmarkGoalDirRef.current = null;
     onSelectLandmark?.(null);
+    setIssFgActive(false);
     sceneOriginRef.current.copy(startHelio);
     camera.position.set(0, 0, 0);
     setNavModeBoth('free');
@@ -1304,18 +1490,67 @@ function GlobeScene({
 
   // Start (or smoothly retarget mid-flight!) when activePlanet changes — ZERO lockout.
   useEffect(() => {
+    if (issSelected) return;
     if (activePlanet === renderedPlanet && navModeRef.current === 'orbit') return;
-    if (activePlanet === flightTargetRef.current && navModeRef.current === 'cruise') return;
+    if (activePlanet === flightTargetRef.current && navModeRef.current === 'cruise' && activePlanRef.current?.targetKind !== 'iss') return;
     startCruiseTo(activePlanet, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePlanet]);
+  }, [activePlanet, issSelected]);
+
+  // Launch cruise to ISS when issTravelSeq increments
+  useEffect(() => {
+    if (issTravelSeq === prevIssTravelSeqRef.current) return;
+    prevIssTravelSeqRef.current = issTravelSeq;
+    startCruiseToIss(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issTravelSeq]);
+
+  // Smoothly return to Earth Orbit when user clicks Earth Orbit exit button
+  useEffect(() => {
+    if (issExitSeq === prevIssExitSeqRef.current) return;
+    prevIssExitSeqRef.current = issExitSeq;
+    if (navModeRef.current === 'station' || activePlanRef.current?.targetKind === 'iss') {
+      setIssFgActive(false);
+      startCruiseTo('EARTH', false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issExitSeq]);
+
+  // Handle mode-gated ISS quick-float preset jumps (Cabin or EVA)
+  useEffect(() => {
+    if (!issPresetReq || issPresetReq.seq === prevIssPresetSeqRef.current) return;
+    prevIssPresetSeqRef.current = issPresetReq.seq;
+    if (navModeRef.current !== 'station') return;
+    const p = issPresetReq.preset;
+    const phase = issAirlockRef.current.phase;
+    if (p.mode === 'interior' && phase !== 'pressurized') return;
+    if (p.mode === 'eva' && phase !== 'vacuum_eva') return;
+    issPosRef.current.set(p.position[0], p.position[1], p.position[2]);
+    issVelRef.current.set(0, 0, 0);
+    issYawRef.current = p.yaw;
+    issPitchRef.current = p.pitch;
+    issFovRef.current = p.fov;
+    issKeysRef.current.clear();
+  }, [issPresetReq]);
+
+  // Handle clickable HUD airlock button trigger
+  useEffect(() => {
+    if (issAirlockTriggerSeq === prevIssAirlockSeqRef.current) return;
+    prevIssAirlockSeqRef.current = issAirlockTriggerSeq;
+    handleTriggerAirlock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issAirlockTriggerSeq]);
 
   // Instant snap when user re-clicks the already-selected destination during flight.
   useEffect(() => {
     if (instantJumpSeq === prevInstantJumpSeqRef.current) return;
     prevInstantJumpSeqRef.current = instantJumpSeq;
     if (navModeRef.current !== 'cruise') return;
-    startCruiseTo(flightTargetRef.current, true);
+    if (activePlanRef.current?.targetKind === 'iss') {
+      startCruiseToIss(true);
+    } else {
+      startCruiseTo(flightTargetRef.current, true);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instantJumpSeq]);
 
@@ -1345,12 +1580,42 @@ function GlobeScene({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [captureOrbitSeq]);
 
-  // Keyboard listener for 6-DOF solar free flight (WASD / Q / E / Space / C / Shift / F)
+  // Keyboard listener for 6-DOF solar free flight AND ISS zero-G / [E] airlock
   useEffect(() => {
     if (!isActive || transitionTargetId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const code = e.code;
+
+      // Station mode: [E] strictly cycles the Quest Airlock, movement floats in zero-G
+      if (navModeRef.current === 'station') {
+        if (code === 'KeyE' && !e.repeat) {
+          e.preventDefault();
+          handleTriggerAirlock();
+          return;
+        }
+        if (
+          code === 'KeyW' ||
+          code === 'KeyA' ||
+          code === 'KeyS' ||
+          code === 'KeyD' ||
+          code === 'ArrowUp' ||
+          code === 'ArrowDown' ||
+          code === 'ArrowLeft' ||
+          code === 'ArrowRight' ||
+          code === 'KeyQ' ||
+          code === 'KeyC' ||
+          code === 'ControlLeft' ||
+          code === 'Space' ||
+          code === 'ShiftLeft' ||
+          code === 'ShiftRight'
+        ) {
+          if (code === 'Space' || code.startsWith('Arrow')) e.preventDefault();
+          issKeysRef.current.add(code);
+        }
+        return;
+      }
+
       if (code === 'KeyF' && navModeRef.current === 'free' && nearestBodyIdRef.current !== 'SUN') {
         const target = nearestBodyIdRef.current;
         onCaptureOrbitTarget?.(target);
@@ -1380,8 +1645,14 @@ function GlobeScene({
         }
       }
     };
-    const onKeyUp = (e: KeyboardEvent) => freeKeysRef.current.delete(e.code);
-    const onBlur = () => freeKeysRef.current.clear();
+    const onKeyUp = (e: KeyboardEvent) => {
+      freeKeysRef.current.delete(e.code);
+      issKeysRef.current.delete(e.code);
+    };
+    const onBlur = () => {
+      freeKeysRef.current.clear();
+      issKeysRef.current.clear();
+    };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -1394,7 +1665,7 @@ function GlobeScene({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive, transitionTargetId]);
 
-  // Direct pointer free-look (cruise) & yaw/pitch steering (free) + scroll throttle/speed trim
+  // Direct pointer free-look (cruise), yaw/pitch steering (free), and 360° astronaut look (station)
   useEffect(() => {
     const dom = gl.domElement;
     const onPointerDown = (e: PointerEvent) => {
@@ -1420,6 +1691,15 @@ function GlobeScene({
           -1.42,
           1.42
         );
+      } else if (navModeRef.current === 'station') {
+        const sens = 0.004 * (issFovRef.current / 62);
+        issYawRef.current -= dx * sens;
+        // Allow ±89.1° pitch so astronaut can look straight down through the Cupola nadir window!
+        issPitchRef.current = THREE.MathUtils.clamp(
+          issPitchRef.current - dy * sens,
+          -1.555,
+          1.555
+        );
       }
     };
     const onPointerUp = () => {
@@ -1431,6 +1711,10 @@ function GlobeScene({
     const onWheel = (e: WheelEvent) => {
       if (navModeRef.current === 'orbit') return;
       e.preventDefault();
+      if (navModeRef.current === 'station') {
+        issFovRef.current = THREE.MathUtils.clamp(issFovRef.current + e.deltaY * 0.025, 30, 75);
+        return;
+      }
       const mult = e.deltaY < 0 ? 1.18 : 1 / 1.18;
       if (navModeRef.current === 'cruise') {
         cruiseThrottleRef.current = THREE.MathUtils.clamp(cruiseThrottleRef.current * mult, 0.35, 3.5);
@@ -1608,16 +1892,42 @@ function GlobeScene({
     };
   }, [earthShaderMat]);
 
-  useFrame((_, rawDelta) => {
+  useFrame(({ clock }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
+    const nowMs = Date.now();
+    simDateRef.current.setTime(nowMs);
     const simDate = simDateRef.current;
     const debug = getDebugSettings();
+
+    // Continuously update real-time Earth orientation & Sun directions across all views (including aboard ISS!)
+    const liveEarthHelio = bodyPosition('EARTH', simDate);
+    liveEarthSunDirRef.current.copy(liveEarthHelio).multiplyScalar(-1).normalize();
+    const liveEarthQuat = computeEarthQuaternion(simDate, liveEarthSunDirRef.current);
+    liveEarthQuatRef.current.copy(liveEarthQuat);
+    if (earthRotatingGroupRef.current) {
+      earthRotatingGroupRef.current.quaternion.copy(liveEarthQuat);
+    }
+    PLANET_CATALOG.forEach((p) => {
+      if (p.id === 'EARTH') {
+        planetSunDirs.EARTH.copy(liveEarthSunDirRef.current);
+      } else {
+        planetSunDirs[p.id].copy(bodyPosition(p.id, simDate)).multiplyScalar(-1).normalize();
+      }
+    });
+
+    // Live ISS world transform & attitude (used by marker, approach tracking, and interior/EVA)
+    const issXf = computeIssWorldTransform(
+      simDate,
+      liveEarthHelio,
+      liveEarthQuat,
+      liveEarthSunDirRef.current
+    );
 
     // Live debug: tone-mapping exposure + Earth night-side lighting tuning
     gl.toneMappingExposure = debug.exposure;
     earthShaderMat.uniforms.uCityLights.value = debug.earthCityLights;
     earthShaderMat.uniforms.uNightTerrain.value = debug.earthTerrainNight;
-    earthShaderMat.uniforms.uSunDir.value.copy(earthSunDir).normalize();
+    earthShaderMat.uniforms.uSunDir.value.copy(liveEarthSunDirRef.current);
 
     // 1. Capsule zoom-in transition (supersedes flight/orbit)
     let hudSpeedText = '0 km/s';
@@ -1631,6 +1941,7 @@ function GlobeScene({
     let hudCanCapture = false;
 
     if (transitionTargetId && transitionStartRef.current !== null) {
+      setIssFgActive(false);
       const targetPlace = places.find((p) => p.id === transitionTargetId);
       const elapsed = (performance.now() - transitionStartRef.current) / 920;
       const t = Math.min(1, elapsed);
@@ -1643,7 +1954,7 @@ function GlobeScene({
       const interpDir = startN.lerp(goalN, ease).normalize();
       const interpLen = THREE.MathUtils.lerp(startLen, goalLen, ease);
 
-      sceneOriginRef.current.copy(bodyPosition('EARTH', simDate));
+      sceneOriginRef.current.copy(liveEarthHelio);
       camera.position.copy(interpDir.multiplyScalar(interpLen));
       camera.lookAt(0, 0, 0);
 
@@ -1651,9 +1962,107 @@ function GlobeScene({
         completedRef.current = true;
         onTransitionComplete(targetPlace);
       }
+    } else if (navModeRef.current === 'station') {
+      // 1b. Aboard ISS (pressurized zero-G interior OR vacuum EVA spacewalk)
+      const airlock = issAirlockRef.current;
+      stepAirlockState(airlock, dt, issVelRef.current);
+
+      const keys = issKeysRef.current;
+      const forward =
+        (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
+        (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+      const right =
+        (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
+        (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+      const up =
+        (keys.has('Space') ? 1 : 0) -
+        (keys.has('KeyC') || keys.has('KeyQ') || keys.has('ControlLeft') ? 1 : 0);
+      const boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+      tmpEuler.set(issPitchRef.current, issYawRef.current, 0, 'YXZ');
+      tmpQuat.setFromEuler(tmpEuler);
+
+      const stepRes = stepAstronautZeroG(
+        issPosRef.current,
+        issVelRef.current,
+        tmpQuat,
+        { forward, right, up, boost },
+        airlock.phase,
+        dt
+      );
+
+      // Sync 1:1 metric foreground ISS camera
+      issCamera.position.copy(issPosRef.current);
+      issCamera.quaternion.copy(tmpQuat);
+      issCamera.aspect = size.width / Math.max(1, size.height);
+      if (Math.abs(issCamera.fov - issFovRef.current) > 0.05) {
+        issCamera.fov = THREE.MathUtils.lerp(issCamera.fov, issFovRef.current, 1 - Math.exp(-dt * 10));
+      }
+      issCamera.updateProjectionMatrix();
+
+      // Sync background astronomical camera (Earth, Moon, Sun, Stars) to astronaut's exact LVLH gaze!
+      tmpVecC.copy(issPosRef.current).divideScalar(EARTH_RADIUS_KM * 1000).applyQuaternion(issXf.worldQuat);
+      sceneOriginRef.current.copy(issXf.helioPos).add(tmpVecC);
+      camera.position.set(0, 0, 0);
+      camera.quaternion.copy(issXf.worldQuat).multiply(tmpQuat);
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.fov = issCamera.fov;
+        camera.updateProjectionMatrix();
+      }
+
+      // Update ISS physical Sun/Earthshine lighting, Sun-tracking Solar Array Wings, and 2-hatch animations
+      const inCupola =
+        airlock.phase === 'pressurized' &&
+        issPosRef.current.y < -1.55 &&
+        Math.hypot(issPosRef.current.x - CUPOLA_X, issPosRef.current.z - CUPOLA_Z) < 1.8;
+      issHandle.update({
+        sunDirLocal: issXf.sunDirLocal,
+        sunlitFactor: issXf.sunlitFactor,
+        earthshineFactor: issXf.earthshineFactor,
+        sunLightIntensity: debug.sunLightIntensity,
+        airlock,
+        elapsedSec: clock.getElapsedTime(),
+        inCupola,
+        cameraPos: issPosRef.current,
+      });
+
+      setIssFgActive(true);
+      onFlightSpeedRef?.current?.(0, 0);
+
+      // Project exterior hatch beacon for EVA navigation back to the airlock
+      if (onIssFrameRef?.current) {
+        const hatchPos = tmpVecA.set(OUTER_HATCH_X + 0.25, 0, AIRLOCK_Z);
+        const hatchDistM = issPosRef.current.distanceTo(hatchPos);
+        tmpStationCamFwd.set(0, 0, -1).applyQuaternion(tmpQuat).normalize();
+        const toHatch = tmpVecB.subVectors(hatchPos, issPosRef.current);
+        const hatchInFront = toHatch.dot(tmpStationCamFwd) > 0;
+        tmpHatchProj.copy(hatchPos).project(issCamera);
+        const hatchScreenX = (tmpHatchProj.x * 0.5 + 0.5) * size.width;
+        const hatchScreenY = (-tmpHatchProj.y * 0.5 + 0.5) * size.height;
+
+        onIssFrameRef.current({
+          telemetry: issXf.state,
+          compartmentLabel: stepRes.compartmentLabel,
+          airlockPhase: airlock.phase,
+          pressureKpa: airlock.pressureKpa,
+          airlockTimer: airlock.timer,
+          innerHatchOpen: airlock.innerHatchOpen,
+          outerHatchOpen: airlock.outerHatchOpen,
+          canInteractAirlock: stepRes.canAirlock,
+          hatchDistM,
+          hatchScreenX,
+          hatchScreenY,
+          hatchInFront,
+        });
+      }
+
+      hudSpeedText = `${Math.round(issXf.state.velocityKmh).toLocaleString()} km/h`;
+      hudNearestBody = 'EARTH';
+      hudNearestDistText = `${issXf.state.altitudeKm.toFixed(1)} km`;
     } else if (navModeRef.current === 'cruise' && activePlanRef.current) {
       // 2. Curved logarithmic spline cruise (0° snaps, 512-node endpoint-clustered profile)
       const plan = activePlanRef.current;
+      const isIssCruise = plan.targetKind === 'iss';
       cruiseElapsedRef.current += dt * cruiseThrottleRef.current;
 
       // Gently spring panoramic free-look back to forward when not dragging
@@ -1669,6 +2078,47 @@ function GlobeScene({
         freeLookYawRef.current,
         freeLookPitchRef.current
       );
+
+      // For ISS approach, smoothly correct for the station's 7.66 km/s orbital motion so intercept error is 0.00 m!
+      if (isIssCruise) {
+        const dockOffsetNow = tmpVecA
+          .set(0, 0, -48 / (EARTH_RADIUS_KM * 1000))
+          .applyQuaternion(issXf.worldQuat);
+        const liveDockPos = tmpVecB.copy(issXf.helioPos).add(dockOffsetNow);
+        const p2 = sample.progress * sample.progress;
+        sample.shipHelioPos.addScaledVector(
+          tmpVecC.subVectors(liveDockPos, plan.arriveHelioPos),
+          p2
+        );
+
+        const distM = sample.shipHelioPos.distanceTo(issXf.helioPos) * EARTH_RADIUS_KM * 1000;
+        if (distM < 1800) {
+          tmpIssInvQuat.copy(issXf.worldQuat).invert();
+          issCamera.position
+            .copy(sample.shipHelioPos)
+            .sub(issXf.helioPos)
+            .multiplyScalar(EARTH_RADIUS_KM * 1000)
+            .applyQuaternion(tmpIssInvQuat);
+          issCamera.quaternion.copy(tmpIssInvQuat).multiply(sample.cameraQuat);
+          issCamera.aspect = size.width / Math.max(1, size.height);
+          issCamera.fov = sample.fovDeg;
+          issCamera.updateProjectionMatrix();
+          issHandle.update({
+            sunDirLocal: issXf.sunDirLocal,
+            sunlitFactor: issXf.sunlitFactor,
+            earthshineFactor: issXf.earthshineFactor,
+            sunLightIntensity: debug.sunLightIntensity,
+            airlock: issAirlockRef.current,
+            elapsedSec: clock.getElapsedTime(),
+            inCupola: false,
+          });
+          setIssFgActive(true);
+        } else {
+          setIssFgActive(false);
+        }
+      } else {
+        setIssFgActive(false);
+      }
 
       sceneOriginRef.current.copy(sample.shipHelioPos);
       camera.position.set(0, 0, 0);
@@ -1689,34 +2139,43 @@ function GlobeScene({
       hudEtaSec = sample.etaSeconds / Math.max(0.1, cruiseThrottleRef.current);
       hudProgress = sample.progress;
       hudNearestBody = plan.targetId;
-      hudNearestDistText = formatSolarDistance(
-        sample.shipHelioPos.distanceTo(plan.targetHelioPos) - planetRadiusScene(plan.targetId)
-      );
+      hudNearestDistText = isIssCruise
+        ? `${Math.max(0, Math.round((sample.shipHelioPos.distanceTo(issXf.helioPos)) * EARTH_RADIUS_KM)).toLocaleString()} km`
+        : formatSolarDistance(
+            sample.shipHelioPos.distanceTo(plan.targetHelioPos) - planetRadiusScene(plan.targetId)
+          );
 
       if (sample.done) {
-        // Exact floating-origin handoff to OrbitControls (zero pixel jump!)
-        const finalOffset = sample.shipHelioPos.clone().sub(plan.targetHelioPos);
-        sceneOriginRef.current.copy(plan.targetHelioPos);
-        camera.position.copy(finalOffset);
-        camera.up.set(0, 1, 0);
-        camera.lookAt(0, 0, 0);
-        if (camera instanceof THREE.PerspectiveCamera) {
-          camera.fov = 42;
-          camera.updateProjectionMatrix();
-        }
         activePlanRef.current = null;
-        if (controlsRef.current) {
-          controlsRef.current.target.set(0, 0, 0);
-          controlsRef.current.minDistance = planetRadiusScene(plan.targetId) * 1.18;
-          controlsRef.current.maxDistance = Math.max(
-            planetCameraDistance(plan.targetId) * 120,
-            SCENE_UNITS_PER_AU * 45
-          );
-          controlsRef.current.update();
-        }
         onFlightSpeedRef?.current?.(0, 0);
-        setNavModeBoth('orbit');
-        onWarpStateChange?.(false);
+        if (isIssCruise) {
+          resetAstronautToCupolaEntry();
+          setIssFgActive(true);
+          setNavModeBoth('station');
+          onWarpStateChange?.(false);
+        } else {
+          // Exact floating-origin handoff to OrbitControls (zero pixel jump!)
+          const finalOffset = sample.shipHelioPos.clone().sub(plan.targetHelioPos);
+          sceneOriginRef.current.copy(plan.targetHelioPos);
+          camera.position.copy(finalOffset);
+          camera.up.set(0, 1, 0);
+          camera.lookAt(0, 0, 0);
+          if (camera instanceof THREE.PerspectiveCamera) {
+            camera.fov = 42;
+            camera.updateProjectionMatrix();
+          }
+          if (controlsRef.current) {
+            controlsRef.current.target.set(0, 0, 0);
+            controlsRef.current.minDistance = planetRadiusScene(plan.targetId) * 1.18;
+            controlsRef.current.maxDistance = Math.max(
+              planetCameraDistance(plan.targetId) * 120,
+              SCENE_UNITS_PER_AU * 45
+            );
+            controlsRef.current.update();
+          }
+          setNavModeBoth('orbit');
+          onWarpStateChange?.(false);
+        }
       }
     } else if (navModeRef.current === 'free') {
       // 3. Gravity-well adaptive 6-DOF solar free flight
@@ -1799,23 +2258,34 @@ function GlobeScene({
       }
     }
 
+    // Track camera distance to Earth center for smooth LEO atmospheric limb transition
+    const earthCamDist = tmpVecA
+      .copy(sceneOriginRef.current)
+      .add(camera.position)
+      .distanceTo(liveEarthHelio);
+    earthCenterDistRef.current = earthCamDist;
+
     // Dynamic near plane proportional to nearest surface distance for crisp 24-bit depth buffer
     const sunSurfaceDist = Math.max(
       0.01,
       sceneOriginRef.current.distanceTo(tmpVecA.set(0, 0, 0)) - SUN_RADIUS_SCENE
     );
     const activeSurfaceDist =
-      hudNearestBody === 'SUN'
-        ? sunSurfaceDist
-        : Math.max(
-            0.01,
-            camera.position.length() - planetRadiusScene(renderedPlanet)
-          );
-    const desiredNear = THREE.MathUtils.clamp(
-      Math.min(activeSurfaceDist, sunSurfaceDist) * 0.12,
-      0.03,
-      40
-    );
+      navModeRef.current === 'station'
+        ? 0.04
+        : hudNearestBody === 'SUN'
+          ? sunSurfaceDist
+          : Math.max(
+              0.01,
+              Math.min(
+                earthCamDist - 1.0,
+                camera.position.length() - planetRadiusScene(renderedPlanet)
+              )
+            );
+    const desiredNear =
+      navModeRef.current === 'station'
+        ? 0.012
+        : THREE.MathUtils.clamp(Math.min(activeSurfaceDist, sunSurfaceDist) * 0.12, 0.015, 40);
     if (camera instanceof THREE.PerspectiveCamera) {
       if (Math.abs(camera.near - desiredNear) / camera.near > 0.08) {
         camera.near = desiredNear;
@@ -1958,13 +2428,64 @@ function GlobeScene({
         };
       });
 
+      // Project live ISS position into viewport & ecliptic bearing ribbon
+      const issRelX = issXf.helioPos.x - origin.x;
+      const issRelY = issXf.helioPos.y - origin.y;
+      const issRelZ = issXf.helioPos.z - origin.z;
+      const issRx = issRelX - camera.position.x;
+      const issRy = issRelY - camera.position.y;
+      const issRz = issRelZ - camera.position.z;
+      const issDist = Math.hypot(issRx, issRy, issRz) || 1;
+      const issInFront = issRx * tmpForward.x + issRy * tmpForward.y + issRz * tmpForward.z > 0;
+      tmpProj.set(issRelX, issRelY, issRelZ).project(camera);
+      const issSx = (tmpProj.x * 0.5 + 0.5) * size.width;
+      const issSy = (-tmpProj.y * 0.5 + 0.5) * size.height;
+      const issMargin = 48;
+      const issInViewport =
+        issInFront &&
+        issSx >= issMargin &&
+        issSx <= size.width - issMargin &&
+        issSy >= issMargin &&
+        issSy <= size.height - issMargin;
+      let issOccluded = isSphereOccluded(
+        issRx / issDist,
+        issRy / issDist,
+        issRz / issDist,
+        issDist,
+        sunRelX,
+        sunRelY,
+        sunRelZ,
+        SUN_RADIUS_SCENE * 1.01
+      );
+      if (!issOccluded) {
+        const eGrp = planetGroupRefs.current.EARTH;
+        const ex = eGrp ? eGrp.position.x : liveEarthHelio.x - origin.x;
+        const ey = eGrp ? eGrp.position.y : liveEarthHelio.y - origin.y;
+        const ez = eGrp ? eGrp.position.z : liveEarthHelio.z - origin.z;
+        issOccluded = isSphereOccluded(
+          issRx / issDist,
+          issRy / issDist,
+          issRz / issDist,
+          issDist,
+          ex,
+          ey,
+          ez,
+          GLOBE_RADIUS * 1.005
+        );
+      }
+
       onSpatialFrameRef.current({
         width: size.width,
         height: size.height,
         activePlanet: renderedPlanet,
         navMode: navModeRef.current,
         isTraveling: navModeRef.current === 'cruise',
-        travelTargetId: navModeRef.current === 'cruise' ? flightTargetRef.current : null,
+        travelTargetId:
+          navModeRef.current === 'cruise' && activePlanRef.current?.targetKind !== 'iss'
+            ? flightTargetRef.current
+            : null,
+        travelingToIss:
+          navModeRef.current === 'cruise' && activePlanRef.current?.targetKind === 'iss',
         playerPositionAu: {
           x: sceneOriginRef.current.x / SCENE_UNITS_PER_AU,
           y: sceneOriginRef.current.z / SCENE_UNITS_PER_AU,
@@ -1980,6 +2501,17 @@ function GlobeScene({
         canCaptureOrbit: hudCanCapture,
         progress: hudProgress,
         planets: projections,
+        iss: {
+          sx: issSx,
+          sy: issSy,
+          inFront: issInFront,
+          inViewport: issInViewport,
+          occluded: issOccluded,
+          distKm: issDist * EARTH_RADIUS_KM,
+          distAu: issDist / SCENE_UNITS_PER_AU,
+          bearingDeltaDeg: bearingOf(issRelX, issRelZ),
+          state: issXf.state,
+        },
       });
     }
   });
@@ -2012,7 +2544,11 @@ function GlobeScene({
 
       {/* Physical Sun photosphere + corona + outer-system optical glare */}
       <SunDisc groupRef={sunGroupRef} />
-      <PostProcessingRig />
+      <PostProcessingRig
+        foregroundScene={issHandle.scene}
+        foregroundCamera={issCamera}
+        foregroundActive={issFgActiveState}
+      />
 
       {/* Unresolved distant planetary star-points */}
       <PlanetaryPointBeacons planetGroupRefs={planetGroupRefs} sceneOriginRef={sceneOriginRef} />
@@ -2023,23 +2559,36 @@ function GlobeScene({
           planetGroupRefs.current.EARTH = node;
         }}
       >
-        {/* Earth surface, live weather layer, halo & beacons rotated to align subsolar point with Sun */}
-        <group quaternion={earthQuat}>
+        {/* Earth surface, live weather layer, halo, beacons & live ISS orbit rotated in real time */}
+        <group ref={earthRotatingGroupRef} quaternion={earthQuat}>
           <mesh
             ref={globeMeshRef}
             material={earthShaderMat}
             onPointerDown={handleGlobePointerDown}
             onClick={handleGlobeClick}
           >
-            <sphereGeometry args={[GLOBE_RADIUS, 96, 64]} />
+            <sphereGeometry args={[GLOBE_RADIUS, 160, 112]} />
           </mesh>
 
           <LiveEarthWeatherLayer
-            sunDir={earthSunDir}
+            sunDirRef={liveEarthSunDirRef}
             weatherTex={globalWeatherTex}
             visible={showWeatherLayer}
           />
-          <RayleighAtmosphereHalo sunDir={earthSunDir} />
+          <RayleighAtmosphereHalo
+            sunDirRef={liveEarthSunDirRef}
+            earthCenterDistRef={earthCenterDistRef}
+          />
+
+          <EarthOrbitIssMarker
+            visible={
+              renderedPlanet === 'EARTH' &&
+              navMode !== 'station' &&
+              !transitionTargetId
+            }
+            hideMarkerMesh={issFgActiveState}
+            onSelectIss={() => onSelectIss?.()}
+          />
 
           {renderedPlanet === 'EARTH' &&
             !warping &&

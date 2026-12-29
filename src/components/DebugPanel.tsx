@@ -122,7 +122,7 @@ export function DebugPanel() {
         <div className="ort-glass rounded-xl p-3 w-[248px] max-h-[calc(100vh-5rem)] overflow-y-auto ort-no-scrollbar animate-ort-fade">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[9.5px] font-mono tracking-[0.2em] text-[#f4f1ea] uppercase">
-              Debug · 1.1
+              Debug · 1.2 SS
             </span>
             <button
               type="button"

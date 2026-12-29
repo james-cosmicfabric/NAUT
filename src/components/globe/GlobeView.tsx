@@ -19,6 +19,15 @@ import { PLANET_BY_ID, PLANET_CATALOG, PlanetId } from './PlanetRenderer';
 import { SolarMinimap } from './SolarMinimap';
 import type { SolarNavMode } from './solarFlightEngine';
 import type { PlanetaryLandmark } from './SolarExplorationLayers';
+import {
+  computeIssStateAt,
+  startIssTracking,
+} from '../../services/issOrbitalService';
+import {
+  SpaceStationHUD,
+  type IssFrameSnapshot,
+} from '../iss/SpaceStationHUD';
+import type { IssViewPreset } from '../iss/issPhysics';
 
 interface GlobeViewProps {
   places: PlaceCapsule[];
@@ -85,6 +94,15 @@ export function GlobeView({
   const [focusPlaceId, setFocusPlaceId] = useState<PlaceId | null>(null);
   const [transitionTargetId, setTransitionTargetId] = useState<PlaceId | null>(null);
   const [activePlanet, setActivePlanet] = useState<PlanetId>('EARTH');
+  const [issSelected, setIssSelected] = useState(false);
+  const [issTravelSeq, setIssTravelSeq] = useState(0);
+  const [issExitSeq, setIssExitSeq] = useState(0);
+  const [issPresetReq, setIssPresetReq] = useState<{ preset: IssViewPreset; seq: number } | null>(null);
+  const [issAirlockTriggerSeq, setIssAirlockTriggerSeq] = useState(0);
+  const [issSnapshot, setIssSnapshot] = useState<IssFrameSnapshot | null>(null);
+  const [issHint, setIssHint] = useState<string | null>(null);
+  const [issAltKm, setIssAltKm] = useState(() => computeIssStateAt().altitudeKm);
+  const [issTrackLabel, setIssTrackLabel] = useState(() => computeIssStateAt().trackingLabel);
   const [instantJumpSeq, setInstantJumpSeq] = useState(0);
   const [freeFlightToggleSeq, setFreeFlightToggleSeq] = useState(0);
   const [captureOrbitSeq, setCaptureOrbitSeq] = useState(0);
@@ -115,6 +133,12 @@ export function GlobeView({
   const skyLeaderRefs = useRef<Partial<Record<PlanetId, SVGLineElement | null>>>({});
   const ribbonPipRefs = useRef<Partial<Record<PlanetId, HTMLButtonElement | null>>>({});
   const ribbonCodeRefs = useRef<Partial<Record<PlanetId, HTMLSpanElement | null>>>({});
+  const skyIssMarkerRef = useRef<HTMLButtonElement | null>(null);
+  const skyIssDistRef = useRef<HTMLSpanElement | null>(null);
+  const ribbonIssPipRef = useRef<HTMLButtonElement | null>(null);
+  const onIssFrameRef = useRef<((snapshot: IssFrameSnapshot) => void) | null>(null);
+  const lastIssSnapshotPushRef = useRef(0);
+  const issHintTimerRef = useRef<number | null>(null);
   const ribbonSunRef = useRef<HTMLDivElement | null>(null);
   const flightHudSpeedRef = useRef<HTMLSpanElement | null>(null);
   const flightHudDistRef = useRef<HTMLSpanElement | null>(null);
@@ -169,9 +193,49 @@ export function GlobeView({
     };
   }, [globalWeatherTex]);
 
+  // Start live ISS REST + TLE tracking while GlobeView is mounted
+  useEffect(() => {
+    const stop = startIssTracking();
+    const id = window.setInterval(() => {
+      const s = computeIssStateAt();
+      setIssAltKm(s.altitudeKm);
+      setIssTrackLabel(s.trackingLabel);
+    }, 2500);
+    return () => {
+      window.clearInterval(id);
+      stop();
+    };
+  }, []);
+
+  // Throttled ISS HUD snapshot receiver (keeps 60fps smooth while showing live pressure/coords)
+  useEffect(() => {
+    onIssFrameRef.current = (snap: IssFrameSnapshot) => {
+      const now = performance.now();
+      const isCycling = snap.airlockPhase === 'depressurizing' || snap.airlockPhase === 'repressurizing';
+      if (isCycling || now - lastIssSnapshotPushRef.current >= 90) {
+        lastIssSnapshotPushRef.current = now;
+        setIssSnapshot(snap);
+      }
+    };
+    return () => {
+      onIssFrameRef.current = null;
+    };
+  }, []);
+
   // Unconstrained planet travel: allow mid-flight retargeting, or click same target to snap instantly
   const handleTeleportPlanet = (id: PlanetId) => {
     if (transitionTargetId) return;
+    if (issSelected) {
+      if (id === 'EARTH') {
+        setIssSelected(false);
+        setIssExitSeq((s) => s + 1);
+        setActivePlanet('EARTH');
+        return;
+      }
+      setIssSelected(false);
+      setActivePlanet(id);
+      return;
+    }
     if (id === activePlanet) {
       if (isWarping) {
         setInstantJumpSeq((s) => s + 1);
@@ -183,6 +247,44 @@ export function GlobeView({
     setFocusPlaceId(null);
     setHoveredSkyId(null);
     setActivePlanet(id);
+  };
+
+  const handleTeleportIss = () => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (transitionTargetId) return;
+    if (issSelected && navMode === 'station') return;
+    if (issSelected && isWarping) {
+      setInstantJumpSeq((s) => s + 1);
+      return;
+    }
+    setToast(null);
+    setHoveredPlaceId(null);
+    setFocusPlaceId(null);
+    setHoveredSkyId(null);
+    setSelectedLandmark(null);
+    setIssSelected(true);
+    setActivePlanet('EARTH');
+    setIssTravelSeq((s) => s + 1);
+  };
+
+  const handleExitIssToEarthOrbit = () => {
+    setIssSelected(false);
+    setActivePlanet('EARTH');
+    setIssExitSeq((s) => s + 1);
+  };
+
+  const handleIssAirlockNotice = (msg: string | null) => {
+    if (issHintTimerRef.current !== null) {
+      window.clearTimeout(issHintTimerRef.current);
+      issHintTimerRef.current = null;
+    }
+    setIssHint(msg);
+    if (msg) {
+      issHintTimerRef.current = window.setTimeout(() => {
+        setIssHint(null);
+        issHintTimerRef.current = null;
+      }, 3600);
+    }
   };
 
   useEffect(() => {
@@ -369,6 +471,36 @@ export function GlobeView({
           leader.style.opacity = showLeader ? (isHov ? '0.55' : '0.28') : '0';
         }
       }
+
+      // 4. Update live ISS 3D sky reticle & top bearing ribbon pip
+      const issData = data.iss;
+      const hideIssMarker = data.navMode === 'station' || !issData;
+      if (skyIssMarkerRef.current) {
+        const showSkyIss =
+          !hideIssMarker &&
+          issData.inViewport &&
+          !issData.occluded &&
+          !inHudZone(issData.sx, issData.sy);
+        skyIssMarkerRef.current.style.opacity = showSkyIss ? (data.travelingToIss ? '1' : '0.88') : '0';
+        skyIssMarkerRef.current.style.pointerEvents = showSkyIss ? 'auto' : 'none';
+        if (issData) {
+          skyIssMarkerRef.current.style.transform = `translate3d(${issData.sx.toFixed(1)}px, ${issData.sy.toFixed(1)}px, 0)`;
+        }
+      }
+      if (skyIssDistRef.current && issData) {
+        skyIssDistRef.current.textContent =
+          issData.distAu >= 0.02
+            ? `${issData.distAu.toFixed(2)} AU`
+            : `${Math.round(issData.distKm).toLocaleString()} km`;
+      }
+      if (ribbonIssPipRef.current) {
+        const showPipIss = !hideIssMarker && Math.abs(issData.bearingDeltaDeg) <= 86;
+        ribbonIssPipRef.current.style.opacity = showPipIss ? '0.94' : '0';
+        ribbonIssPipRef.current.style.pointerEvents = showPipIss ? 'auto' : 'none';
+        if (issData) {
+          ribbonIssPipRef.current.style.transform = `translate3d(${(issData.bearingDeltaDeg * RIBBON_PX_PER_DEG).toFixed(1)}px, 0, 0)`;
+        }
+      }
     };
 
     return () => {
@@ -376,12 +508,19 @@ export function GlobeView({
     };
   }, []);
 
-  // Per-body orbital soundscape crossfade
+  // Per-body orbital & ISS cabin/EVA soundscape crossfade
   const prevWarpRef = useRef(isWarping);
   const hasWarpedRef = useRef(false);
+  const issAirlockPhase = issSnapshot?.airlockPhase ?? 'pressurized';
   useEffect(() => {
     if (!audioEnabled || transitionTargetId || !isActive) {
       ambientAudio.setPlanetSoundscape(null);
+      prevWarpRef.current = isWarping;
+      return;
+    }
+    if (navMode === 'station') {
+      hasWarpedRef.current = true;
+      ambientAudio.setIssSoundscape(issAirlockPhase === 'vacuum_eva' ? 'eva' : 'cabin');
       prevWarpRef.current = isWarping;
       return;
     }
@@ -394,7 +533,7 @@ export function GlobeView({
       ambientAudio.setPlanetSoundscape(activePlanet);
     }
     prevWarpRef.current = isWarping;
-  }, [isWarping, activePlanet, audioEnabled, transitionTargetId, isActive]);
+  }, [isWarping, activePlanet, audioEnabled, transitionTargetId, isActive, navMode, issAirlockPhase]);
 
   // Stream the live flight velocity fraction (0..1) into the transit wind sound.
   // The ref is assigned once and only read while a warp is in progress, so this is a
@@ -436,6 +575,7 @@ export function GlobeView({
 
   const handleSelectPlace = (place: PlaceCapsule) => {
     if (transitionTargetId) return;
+    setIssSelected(false);
     if (activePlanet !== 'EARTH') setActivePlanet('EARTH');
     onStartPlace(place);
     setToast(null);
@@ -461,6 +601,15 @@ export function GlobeView({
         showWeatherLayer={showWeatherLayer}
         isActive={isActive}
         activePlanet={activePlanet}
+        issSelected={issSelected}
+        issTravelSeq={issTravelSeq}
+        issExitSeq={issExitSeq}
+        onSelectIss={handleTeleportIss}
+        onIssFrameRef={onIssFrameRef}
+        onIssAirlockNotice={handleIssAirlockNotice}
+        onIssAirlockSound={(mode) => ambientAudio.playAirlockCycle(mode)}
+        issPresetReq={issPresetReq}
+        issAirlockTriggerSeq={issAirlockTriggerSeq}
         warping={isWarping}
         instantJumpSeq={instantJumpSeq}
         freeFlightToggleSeq={freeFlightToggleSeq}
@@ -488,7 +637,7 @@ export function GlobeView({
       {/* Layer A: In-Viewport 3D Sky Reticles & Anti-Overlap Leader Lines */}
       <div
         className={`pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-300 ${
-          transitionTargetId ? 'opacity-0' : 'opacity-100'
+          transitionTargetId || navMode === 'station' ? 'opacity-0' : 'opacity-100'
         }`}
       >
         <svg className="absolute inset-0 w-full h-full pointer-events-none">
@@ -554,10 +703,35 @@ export function GlobeView({
             </button>
           );
         })}
+
+        {/* Clickable Live ISS 3D Sky Reticle */}
+        <button
+          ref={skyIssMarkerRef}
+          type="button"
+          onClick={handleTeleportIss}
+          aria-label="Travel to International Space Station"
+          style={{ opacity: 0, pointerEvents: 'none', left: 0, top: 0 }}
+          className="absolute -ml-[6px] -mt-[6px] w-[12px] h-[12px] rounded-sm flex items-center justify-center cursor-pointer transition-opacity duration-150 focus:outline-none"
+        >
+          <span
+            className="block w-[9px] h-[9px] rotate-45"
+            style={{
+              border: '1.25px solid #7dd3fc',
+              boxShadow: '0 0 8px rgba(125,211,252,0.85)',
+            }}
+          />
+          <span
+            style={{ left: '14px', top: '6px' }}
+            className="pointer-events-none absolute -translate-y-1/2 whitespace-nowrap font-mono text-[8.5px] tracking-[0.14em] uppercase flex items-center gap-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+          >
+            <span className="text-[#7dd3fc]">ISS</span>
+            <span ref={skyIssDistRef} className="text-[#b9b4aa] tabular-nums text-[7.5px]" />
+          </span>
+        </button>
       </div>
 
       {/* Layer B: Top-Center Minimalistic Ecliptic Bearing Ribbon */}
-      {!toast && !transitionTargetId && (
+      {!toast && !transitionTargetId && navMode !== 'station' && (
         <div className="pointer-events-none hidden md:flex flex-col items-center absolute top-6 left-1/2 -translate-x-1/2 z-20 animate-ort-fade">
           <div className="pointer-events-auto ort-glass-subtle rounded-full px-4 py-1.5 w-[336px] overflow-hidden relative">
             <div className="ort-compass-mask relative h-6 overflow-hidden flex items-center justify-center">
@@ -633,6 +807,24 @@ export function GlobeView({
                   </button>
                 );
               })}
+
+              {/* Clickable ISS Bearing Pip */}
+              <button
+                ref={ribbonIssPipRef}
+                type="button"
+                onClick={handleTeleportIss}
+                title="Travel to International Space Station (LEO)"
+                style={{ opacity: 0, pointerEvents: 'none' }}
+                className="absolute left-1/2 top-1 -ml-[10px] w-[20px] flex flex-col items-center gap-[1px] cursor-pointer will-change-transform focus:outline-none"
+              >
+                <span
+                  className="block w-[4.5px] h-[4.5px] rotate-45 bg-[#7dd3fc]"
+                  style={{ boxShadow: '0 0 6px #7dd3fc' }}
+                />
+                <span className="font-mono text-[6.5px] leading-none tracking-[0.05em] text-[#7dd3fc]">
+                  ISS
+                </span>
+              </button>
             </div>
           </div>
         </div>
@@ -851,12 +1043,12 @@ export function GlobeView({
         )}
       </aside>
 
-      {/* Right Column: Telemetry + Solar Map + Surprise Me & Subsolar (non-overlapping flex stack) */}
+      {/* Right Column: Telemetry + Solar Map (hidden when aboard ISS to prevent overlap & frame Cupola cleanly) */}
       <div
         className={`pointer-events-none absolute top-4 bottom-4 right-5 sm:top-6 sm:bottom-6 sm:right-8 z-10 flex flex-col items-end justify-between gap-2 transition-opacity duration-500 ${
-          transitionTargetId ? 'opacity-0' : 'opacity-100'
+          transitionTargetId || navMode === 'station' ? 'opacity-0 invisible pointer-events-none' : 'opacity-100 visible'
         }`}
-        aria-hidden={Boolean(transitionTargetId)}
+        aria-hidden={Boolean(transitionTargetId) || navMode === 'station'}
       >
         {/* Top: Scientific Heliocentric Telemetry (Planets vs Dwarf Planet, r vs a) */}
         <aside className="pointer-events-auto w-[224px] sm:w-[248px] min-h-0 overflow-y-auto ort-no-scrollbar">
@@ -973,6 +1165,40 @@ export function GlobeView({
               })}
             </div>
 
+            <div className="mt-1.5 pt-1.5 border-t border-[#f2ede2]/[0.08]">
+              <div className="mb-0.5 font-mono text-[7.5px] tracking-[0.14em] text-[#b9b4aa]/55 uppercase">
+                Low Earth Orbit · Station
+              </div>
+              <button
+                type="button"
+                onClick={handleTeleportIss}
+                title="Board the International Space Station (US Orbital Segment · NORAD 25544)"
+                className={`w-full flex items-center gap-2 rounded px-1.5 py-[3px] -mx-0.5 text-left transition-colors cursor-pointer ${
+                  issSelected
+                    ? 'bg-[#7dd3fc]/18 border border-[#7dd3fc]/45'
+                    : 'border border-transparent hover:bg-[#f2ede2]/[0.06]'
+                }`}
+              >
+                <span
+                  className="inline-block w-1.5 h-1.5 rounded-[1px] rotate-45 shrink-0"
+                  style={{ backgroundColor: '#7dd3fc' }}
+                />
+                <span className={`font-mono text-[9.5px] tracking-[0.12em] ${issSelected ? 'text-[#f4f1ea]' : 'text-[#bfeaff]'}`}>
+                  ISS · USOS
+                </span>
+                <span className={`ml-auto font-mono text-[8.5px] tracking-[0.06em] tabular-nums ${issSelected ? 'text-[#7dd3fc]' : 'text-[#8dc2b5]/90'}`}>
+                  {issSelected
+                    ? isWarping
+                      ? 'DOCK NOW'
+                      : 'ABOARD'
+                    : `${Math.round(issAltKm)} km`}
+                </span>
+              </button>
+              <div className="px-1 pt-0.5 font-mono text-[7px] tracking-[0.08em] text-[#b9b4aa]/60 uppercase">
+                {issTrackLabel} · 51.6° INC
+              </div>
+            </div>
+
             <div className="mt-2 pt-1.5 border-t border-[#f2ede2]/[0.08] space-y-1 font-mono text-[8px] tracking-[0.08em] text-[#b9b4aa]/75">
               <div className="flex items-center justify-between gap-2">
                 <span>FRAME: ECLIPJ2000</span>
@@ -1044,6 +1270,17 @@ export function GlobeView({
       )}
 
       {/* Bottom-Center Flight Telemetry HUD (Cruise & Free Flight) OR Observer / Planetary Readout */}
+      {navMode === 'station' && issSnapshot && !transitionTargetId ? (
+        <SpaceStationHUD
+          snapshot={issSnapshot}
+          hintMessage={issHint}
+          onSelectPreset={(preset) =>
+            setIssPresetReq((prev) => ({ preset, seq: (prev?.seq ?? 0) + 1 }))
+          }
+          onTriggerAirlock={() => setIssAirlockTriggerSeq((s) => s + 1)}
+          onExitToEarthOrbit={handleExitIssToEarthOrbit}
+        />
+      ) : (
       <div
         className={`absolute bottom-6 left-1/2 -translate-x-1/2 max-w-[680px] w-[calc(100%-3rem)] transition-opacity duration-500 flex flex-col items-center gap-2 ${
           transitionTargetId ? 'opacity-0 pointer-events-none' : 'opacity-100'
@@ -1056,7 +1293,9 @@ export function GlobeView({
                 <span className="inline-block w-2 h-2 rounded-full bg-[#8dc2b5] animate-pulse" />
                 <span>
                   {navMode === 'cruise'
-                    ? `CRUISE → ${activePlanet}`
+                    ? issSelected
+                      ? 'CRUISE → ISS (LEO)'
+                      : `CRUISE → ${activePlanet}`
                     : 'FREE FLIGHT · 6-DOF'}
                 </span>
                 <span className="opacity-35">·</span>
@@ -1208,6 +1447,7 @@ export function GlobeView({
           </div>
         )}
       </div>
+      )}
 
       {/* Top-Center Unmapped Globe Area Toast */}
       {toast && !transitionTargetId && (
