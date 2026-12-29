@@ -61,7 +61,7 @@ export const DEFAULT_DEBUG_SETTINGS: DebugSettings = {
   campfiresEnabled: true,
 };
 
-const STORAGE_KEY = 'naut-debug-settings-v0.7.4';
+const STORAGE_KEY = 'naut-debug-settings-v0.8.0';
 
 function loadState(): DebugSettings {
   try {

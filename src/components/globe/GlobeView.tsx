@@ -625,7 +625,7 @@ export function GlobeView({
             NAUT
           </h1>
           <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.22em] text-[#8dc2b5] uppercase">
-            A Living Weather Atlas · v0.7.4
+            A Living Weather Atlas · v0.8.0
           </span>
         </div>
         <p className="mt-2.5 max-w-[345px] text-[12.5px] leading-relaxed text-[#c2bdb3]/90 font-light">
