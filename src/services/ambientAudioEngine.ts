@@ -258,6 +258,11 @@ class AmbientAudioEngine {
           freq = 280 + Math.random() * 520;
           q = 1.2;
           decay = 0.07;
+        } else if (mat === 'clay') {
+          freq = 1050 + Math.random() * 1150;
+          q = 3.1;
+          decay = 0.04;
+          peak = 0.075 * intensity;
           peak = 0.065 * intensity;
         } else if (mat === 'timber') {
           freq = 480 + Math.random() * 1020;
@@ -326,6 +331,7 @@ class AmbientAudioEngine {
     // Rain wash tuned by roof material (boosted warm roof acoustics under eaves!)
     const rainFreqMap: Record<RoofMaterial, number> = {
       tin: 1950,
+      clay: 1360,
       timber: 960,
       thatch: 520,
       earth: 460,
@@ -374,6 +380,13 @@ class AmbientAudioEngine {
         this.baselineLowGain.gain.setTargetAtTime(0.055, now, 0.6);
         this.baselineHighFilter.frequency.setTargetAtTime(1100, now, 0.6);
         this.baselineHighGain.gain.setTargetAtTime(0.038, now, 0.6);
+        this.surfLfoGain.gain.setTargetAtTime(0, now, 0.6);
+      } else if (placeId === 'vienna') {
+        // Sheltered granite courtyard breeze & subtle urban basin air
+        this.baselineLowFilter.frequency.setTargetAtTime(210, now, 0.6);
+        this.baselineLowGain.gain.setTargetAtTime(0.036, now, 0.6);
+        this.baselineHighFilter.frequency.setTargetAtTime(880, now, 0.6);
+        this.baselineHighGain.gain.setTargetAtTime(0.018, now, 0.6);
         this.surfLfoGain.gain.setTargetAtTime(0, now, 0.6);
       } else {
         // Taos high desert quiet plateau air

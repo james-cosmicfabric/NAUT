@@ -1,6 +1,6 @@
-export type RoofMaterial = 'timber' | 'earth' | 'thatch' | 'tin';
+export type RoofMaterial = 'timber' | 'earth' | 'thatch' | 'tin' | 'clay';
 
-export type PlaceId = 'lauterbrunnen' | 'taos' | 'shirakawago' | 'bruny' | 'cazin';
+export type PlaceId = 'lauterbrunnen' | 'taos' | 'shirakawago' | 'bruny' | 'cazin' | 'vienna';
 
 export type ConfidenceTier =
   | 'High-Res Regional Grid'

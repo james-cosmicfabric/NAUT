@@ -47,6 +47,7 @@ import { TaosScene } from './places/TaosScene';
 import { ShirakawagoScene } from './places/ShirakawagoScene';
 import { BrunyScene } from './places/BrunyScene';
 import { CazinScene } from './places/CazinScene';
+import { ViennaScene } from './places/ViennaScene';
 
 interface PlaceCapsuleViewProps {
   place: PlaceCapsule;
@@ -627,6 +628,14 @@ export function PlaceCapsuleView({
             onTerrainReady={handleTerrainReady}
           />
         )}
+        {place.id === 'vienna' && (
+          <ViennaScene
+            place={place}
+            weather={effectiveWeather}
+            solar={solar}
+            onTerrainReady={handleTerrainReady}
+          />
+        )}
 
         {geoContext.osmEnabled && osmData && (
           <OsmWalkableWorld
@@ -634,6 +643,7 @@ export function PlaceCapsuleView({
             osmData={osmData}
             terrain={decodedTerrain}
             weather={effectiveWeather}
+            solar={solar}
           />
         )}
         <PostProcessingRig />

@@ -67,7 +67,7 @@ export function App() {
   );
 
   const handlePlayStormChase = useCallback(() => {
-    const stormCandidates: PlaceId[] = ['cazin', 'lauterbrunnen', 'bruny', 'shirakawago', 'taos'];
+    const stormCandidates: PlaceId[] = ['cazin', 'lauterbrunnen', 'vienna', 'bruny', 'shirakawago', 'taos'];
     const pick = stormCandidates[Math.floor(Math.random() * 2)]; // prioritize Cazin / Lauterbrunnen on first click
     handleSelectPlaceById(pick, 'storm_chase');
   }, [handleSelectPlaceById]);

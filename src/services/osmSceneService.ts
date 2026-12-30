@@ -45,6 +45,12 @@ const HERO_EXCLUSIONS: Record<PlaceId, HeroExclusionZone[]> = {
     { cx: -7.5, cz: 4.5, rx: 11.0, rz: 11.0 },
     { cx: 3.6, cz: 11.4, rx: 6.5, rz: 6.5 },
   ],
+  vienna: [
+    { cx: -6.8, cz: 2.5, rx: 14.5, rz: 13.0 },
+    { cx: -19.2, cz: 5.6, rx: 10.5, rz: 9.5 },
+    { cx: 7.2, cz: -8.8, rx: 11.5, rz: 10.5 },
+    { cx: 6.0, cz: 13.5, rx: 12.0, rz: 11.0 },
+  ],
 };
 
 // Solid collision boxes for the hero authored buildings so player walks around walls smoothly
@@ -67,6 +73,11 @@ export const HERO_COLLIDERS: Record<PlaceId, Array<{ minX: number; maxX: number;
   ],
   cazin: [
     { minX: -12.4, maxX: -2.6, minZ: -0.2, maxZ: 9.2 },
+  ],
+  vienna: [
+    { minX: -12.6, maxX: -1.0, minZ: -2.4, maxZ: 7.4 },
+    { minX: -23.8, maxX: -14.6, minZ: 1.4, maxZ: 9.8 },
+    { minX: 2.4, maxX: 12.0, minZ: -14.2, maxZ: -3.4 },
   ],
 };
 

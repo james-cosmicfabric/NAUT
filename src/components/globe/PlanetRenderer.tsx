@@ -128,7 +128,7 @@ export const PLANET_CATALOG: PlanetCatalogEntry[] = [
     visualSunDist: scaleAuToVisualSunDist(1.0),
     color: '#7db5d8',
     atmosphereLabel: '1,013 hPa N₂/O₂ · 15°C mean · Liquid water cycle',
-    climateNote: 'Reference orbit — 5 documented regional meteorology capsules active.',
+    climateNote: 'Reference orbit — 6 documented regional meteorology capsules active.',
     haloColor: '#56a6ff',
     haloStrength: 0.75,
     equatorialRadiusKm: 6378.1366,

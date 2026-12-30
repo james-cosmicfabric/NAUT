@@ -422,6 +422,97 @@ export const PLACE_REGISTRY: PlaceCapsule[] = [
       },
     ],
   },
+  {
+    id: 'vienna',
+    indexLabel: '06',
+    identity: {
+      name: 'Vienna · Spittelberg',
+      shortName: 'Vienna',
+      country: 'Austria',
+      region: 'Spittelberg, Neubau (7. Bezirk)',
+      macroRegion: 'Central Europe · Danube Basin',
+      lat: 48.2031,
+      lon: 16.3575,
+      elevationM: 198,
+      timezone: 'Europe/Vienna',
+      placeType: 'Biedermeier Pawlatschenhof & Cobblestone Lane',
+    },
+    landform: {
+      type: 'Danube basin terrace at the Wienerwald foothills',
+      exposure: 'Brisk NW "Wiener Wind" & SE Pannonian fronts funnelled between the Alps and Carpathians',
+      aspect: 'Sheltered inner Pawlatschenhof courtyard opening onto granite-cobbled pedestrian lanes',
+      waterFeature: 'Cast-iron Bassena courtyard basin & granite drainage runnels (Danube watershed)',
+      baselineSoundLabel: 'Cobblestone courtyard & breeze',
+    },
+    builtCharacter: {
+      traditionName: 'Viennese Biedermeier Pawlatschenhof & Gründerzeit townhouse',
+      roofMaterial: 'clay',
+      roofMaterialLabel: 'Biberschwanz clay tile & verdigris copper',
+      summaryNote:
+        'Warm Schönbrunn-yellow lime-stuccoed Biedermeier wings (1815–1848) wrap a granite-cobbled Pawlatschenhof courtyard lined with cantilevered wrought-iron access galleries (Pawlatschen) and deep thermal Kastenfenster double-box windows. Steep terracotta Biberschwanz (beaver-tail) clay roofs, classical stucco cornices, and oxidized verdigris copper dormers bridge Spittelberg’s intimate alleys with Vienna’s surrounding Ringstraße Gründerzeit blocks.',
+      weatherInterfaceNote:
+        'Thick masonry walls and dual-sash Kastenfenster trap indoor warmth against biting NW Wiener Wind, while steep Biberschwanz clay tiles and verdigris copper downspouts channel sudden summer convective downpours cleanly into granite courtyard runnels.',
+      materialPalette:
+        'Schönbrunn-yellow lime render, granite Kleinsteinpflaster cobbles, terracotta Biberschwanz tiles, verdigris copper, dark wrought iron',
+      groundRelationship:
+        'Granite-cobbled courtyard and pedestrian alley stepped gently across the historic Spittelberg rise',
+    },
+    evidence: {
+      archiveSummary:
+        'Anchored at Spittelberg (48.2031°N, 16.3575°E, ~198 m) in Neubau (7th district), informed by preserved 18th–19th-century Biedermeier Pawlatschenhöfe along Gutenberggasse and Spittelberggasse bordering the UNESCO Historic Centre of Vienna.',
+      culturalReviewNote:
+        'Honors Vienna’s layered civic life — UNESCO-inscribed Viennese Coffeehouse Culture (Kaffeehauskultur, intangible cultural heritage since 2011), communal Pawlatschenhof courtyards with cast-iron Bassena water taps, classical salon music, and neighborhood Schanigärten — rather than reducing Vienna solely to imperial palaces.',
+      dataRightsNote:
+        'Weather: Open-Meteo / DWD ICON-D2 (CC BY 4.0); climate normals: GeoSphere Austria Wien–Hohe Warte (1991–2020, est. 1872). Stylized curated 3D portrait.',
+      assetStatus: 'Representative regional 3D reconstruction (not a laser scan)',
+      knownDeviations:
+        'Hero Biedermeier Pawlatschenhof and Schanigarten are stylized vernacular portraits; surrounding live OpenStreetMap footprints provide authentic Neubau block geometry and heights rather than surveyed historic facade reliefs.',
+    },
+    weatherConnector: {
+      providerName: 'Open-Meteo',
+      modelName: 'DWD ICON-D2 / GeoSphere AROME-AT',
+      modelShortTag: 'ICON-D2',
+      gridResolutionKm: 2.1,
+      updateCadence: 'Hourly RUC / 15-min steps',
+      radarCoverageNote:
+        'Covered by GeoSphere Austria / Austro Control Rauchenwarth & Schwechat Doppler radar (Wien–Hohe Warte ref. 198 m).',
+      terrainLimitationNote:
+        'Vienna sits on the Alpine–Pannonian climatic boundary (Hohe Warte 1991–2020 normals: 11.0°C annual mean, ~674 mm/yr rain peaking in summer storms, 63 frost days, 72 summer days). The Wienerwald channels gusty NW "Wiener Wind" through the Vienna Gate (Wiener Pforte), while lee-side Föhn clears skies and warms streets abruptly.',
+      defaultFallbackTempC: 11.0,
+      defaultFallbackCloudPct: 62,
+      defaultFallbackHumidityPct: 72,
+      defaultFallbackWindKmh: 13.5,
+    },
+    terrainConfig: {
+      anchorLat: 48.2031,
+      anchorLon: 16.3575,
+      demZoom: 13,
+      orthoProvider: 'esri',
+      apronFlatRadiusM: 26,
+      apronBlendRadiusM: 84,
+      nearGroundPreset: 'basin_loam',
+    },
+    viewpoints: [
+      {
+        id: 'vienna-pawlatschenhof',
+        label: 'Pawlatschenhof & Schanigarten',
+        subtitle:
+          'Across granite cobbles toward the Schönbrunn-yellow Biedermeier gallery and café awning',
+        position: [7.8, 1.85, 13.8],
+        lookAt: [-6.8, 5.2, 2.5],
+        fov: 56,
+      },
+      {
+        id: 'vienna-spittelberg-lane',
+        label: 'Spittelberggasse Roofline',
+        subtitle:
+          'Wider lane framing Biberschwanz clay tiles, verdigris copper dormer, and Neubau blocks',
+        position: [17.5, 2.6, 20.5],
+        lookAt: [-6.8, 5.2, 2.5],
+        fov: 48,
+      },
+    ],
+  },
 ];
 
 export const PLACE_MAP: Record<PlaceId, PlaceCapsule> = PLACE_REGISTRY.reduce(

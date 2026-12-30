@@ -213,6 +213,53 @@ export const PLACE_GAME_CONFIG: Record<PlaceId, PlaceGameConfig> = {
       climate: 'Mid-slope Balkan hillside catching swift convective rainbands and valley mist.',
     },
   },
+  vienna: {
+    shelterZones: [
+      { label: 'Pawlatschen Arcade', minX: -12.8, maxX: -0.8, minZ: 6.2, maxZ: 9.6 },
+      { label: 'Kaffeehaus Schanigarten', minX: -2.4, maxX: 3.4, minZ: 5.8, maxZ: 9.8 },
+    ],
+    campfirePos: [3.8, 7.2],
+    beacons: [
+      {
+        id: 'vi-bassena',
+        title: 'Bassena Courtyard Gauge',
+        sensorType: 'hydro_probe',
+        x: 11.5,
+        z: 9.8,
+        clueText:
+          'Granite drainage runnels and a historic Bassena basin collect Danube-basin rain off steep terracotta Biberschwanz roofs.',
+        points: 200,
+      },
+      {
+        id: 'vi-wienerwind',
+        title: 'Wiener Wind Alley Mast',
+        sensorType: 'anemometer',
+        x: 21.0,
+        z: -12.0,
+        clueText:
+          'Brisk NW Wiener Wind accelerates out of the Wienerwald foothills through the Vienna Gate between the Alps and Carpathians.',
+        points: 225,
+      },
+      {
+        id: 'vi-hohewarte',
+        title: 'Alpine–Pannonian Barometer',
+        sensorType: 'barometer',
+        x: -24.0,
+        z: -14.0,
+        clueText:
+          'Elevation ~198 m (matching Wien–Hohe Warte ref. station, est. 1872) on the Alpine–Pannonian climatic seam under 2.1 km ICON-D2.',
+        points: 250,
+      },
+    ],
+    detectiveClues: {
+      architecture:
+        'Schönbrunn-yellow Biedermeier Pawlatschenhof with cantilevered wrought-iron courtyard galleries, Kastenfenster box windows, and terracotta Biberschwanz clay tiles.',
+      landscape:
+        'Granite-cobbled pedestrian lanes and inner courtyards rising gently toward the Wienerwald foothills in the Danube basin.',
+      climate:
+        'Alpine–Pannonian transition (~11°C mean, ~674 mm/yr) shaped by gusty NW Wiener Wind and sudden warm Föhn clearings.',
+    },
+  },
 };
 
 export function isPointSheltered(placeId: PlaceId, x: number, z: number): boolean {
