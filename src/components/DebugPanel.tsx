@@ -119,10 +119,10 @@ export function DebugPanel() {
       </button>
 
       {open && (
-        <div className="naut-glass rounded-xl p-3 w-[248px] max-h-[calc(100vh-5rem)] overflow-y-auto naut-no-scrollbar animate-naut-fade">
+        <div className="naut-glass rounded-xl p-3 w-[248px] max-h-[calc(100vh-12rem)] overflow-y-auto naut-no-scrollbar animate-naut-fade">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[9.5px] font-mono tracking-[0.2em] text-[#f4f1ea] uppercase">
-              Debug · 1.2 SS
+              Debug · 1.3
             </span>
             <button
               type="button"

@@ -124,7 +124,7 @@ const listeners = new Set<() => void>();
 
 function emitSnapshot(force = false): void {
   const nowPerf = performance.now();
-  const minInterval = !paused && Math.abs(rateSecPerSec) > 10 ? 75 : 500;
+  const minInterval = !paused && Math.abs(rateSecPerSec) > 10 ? 33 : 500;
   if (!force && nowPerf - lastUiEmitMs < minInterval) return;
   lastUiEmitMs = nowPerf;
   currentSnapshot = makeSnapshot();

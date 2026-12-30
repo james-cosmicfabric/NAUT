@@ -16,11 +16,12 @@ import {
 import { ambientAudio } from '../../services/ambientAudioEngine';
 import { GlobeCanvas, type SpatialFrameData } from './GlobeCanvas';
 import { PLANET_BY_ID, PLANET_CATALOG, PlanetId } from './PlanetRenderer';
-import { SolarMinimap } from './SolarMinimap';
+import { SolarMinimap, type SolarPlayerPosition } from './SolarMinimap';
 import { TimeWarpBar } from './TimeWarpBar';
 import type { SolarNavMode } from './solarFlightEngine';
 import type { PlanetaryLandmark } from './SolarExplorationLayers';
 import {
+  getSimTimeMs,
   snapSimToLive,
   stepSimRate,
   toggleSimPaused,
@@ -127,7 +128,7 @@ export function GlobeView({
   const simClock = useSimClockSnapshot();
   const simDate = useMemo(() => new Date(simClock.simTimeMs), [simClock.simTimeMs]);
   const utcNow = simDate;
-  const [playerPositionAu, setPlayerPositionAu] = useState<{ x: number; y: number } | null>(null);
+  const [playerPositionAu, setPlayerPositionAu] = useState<SolarPlayerPosition | null>(null);
   const lastPlayerPositionUpdateRef = useRef(0);
 
   // Global live synoptic cloud & weather layer state
@@ -207,16 +208,18 @@ export function GlobeView({
   // Start live ISS REST + TLE tracking while GlobeView is mounted
   useEffect(() => {
     const stop = startIssTracking();
-    const id = window.setInterval(() => {
-      const s = computeIssStateAt();
+    const refresh = () => {
+      const s = computeIssStateAt(getSimTimeMs());
       setIssAltKm(s.altitudeKm);
       setIssTrackLabel(s.trackingLabel);
-    }, 2500);
+    };
+    refresh();
+    const id = window.setInterval(refresh, 2500);
     return () => {
       window.clearInterval(id);
       stop();
     };
-  }, []);
+  }, [simClock.isLive]);
 
   // Throttled ISS HUD snapshot receiver (keeps 60fps smooth while showing live pressure/coords)
   useEffect(() => {
@@ -332,7 +335,7 @@ export function GlobeView({
   // Direct 60fps DOM update callback for in-viewport sky reticles & ecliptic bearing ribbon
   useEffect(() => {
     onSpatialFrameRef.current = (data: SpatialFrameData) => {
-      if (performance.now() - lastPlayerPositionUpdateRef.current >= 100) {
+      if (performance.now() - lastPlayerPositionUpdateRef.current >= 40) {
         lastPlayerPositionUpdateRef.current = performance.now();
         setPlayerPositionAu(data.playerPositionAu);
       }
@@ -937,12 +940,58 @@ export function GlobeView({
         </div>
       </header>
 
-      {/* Bottom-Left Collapsible Earth Place Capsules Toggle Menu (starts small) */}
+      {/* Bottom-Left: Contextual info/controls + Collapsible Earth Place Capsules Menu */}
       <aside
-        className={`absolute bottom-6 left-6 sm:bottom-8 sm:left-9 transition-opacity duration-500 ${
-          transitionTargetId ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        className={`absolute bottom-5 left-5 sm:bottom-6 sm:left-8 z-20 flex flex-col items-start gap-2 transition-opacity duration-500 ${
+          transitionTargetId || navMode === 'station' ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
+        {/* Contextual Planet / Overview Card tucked cleanly above Earth Nodes */}
+        {navMode === 'orbit' && activePlanet !== 'EARTH' && !nodesOpen && (
+          <div className="w-[330px] sm:w-[376px] naut-glass rounded-xl px-3.5 py-2.5 flex flex-col gap-2 animate-naut-fade">
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.12em] text-[#f4f1ea] min-w-0 truncate">
+                  <span
+                    className="inline-block w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: PLANET_BY_ID[activePlanet].color }}
+                  />
+                  <span>{PLANET_BY_ID[activePlanet].name}</span>
+                  {PLANET_BY_ID[activePlanet].bodyClass === 'dwarf' && (
+                    <span className="text-[7.5px] px-1 py-[1px] rounded bg-white/10 text-[#d8d3c8]">DWARF</span>
+                  )}
+                  <span className="text-[#ffb14d]/85 tabular-nums text-[9px]">
+                    r {(liveHelioRadiiAu[activePlanet] ?? PLANET_BY_ID[activePlanet].semiMajorAxisAu).toFixed(2)} · a {PLANET_BY_ID[activePlanet].semiMajorAxisAu.toFixed(2)} AU
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleTeleportPlanet('EARTH')}
+                  className="shrink-0 rounded-md bg-[#2f625c]/85 hover:bg-[#3a7a72] transition-colors px-2 py-1 font-mono text-[9px] text-[#f4f1ea] flex items-center gap-1 whitespace-nowrap"
+                >
+                  <ArrowLeft className="w-2.5 h-2.5" />
+                  <span>Earth</span>
+                </button>
+              </div>
+              <div className="mt-1 text-[10.5px] text-[#c8c3b9] leading-snug">
+                {PLANET_BY_ID[activePlanet].atmosphereLabel}
+              </div>
+              {PLANET_BY_ID[activePlanet].visualNote && (
+                <div className="mt-0.5 text-[8.5px] font-mono text-[#ffd58a]/80 leading-snug">
+                  {PLANET_BY_ID[activePlanet].visualNote}
+                </div>
+              )}
+              <div className="mt-1 text-[8.5px] font-mono tracking-[0.04em] text-[#8dc2b5]/80 truncate" title={`Basis: ${PLANET_BY_ID[activePlanet].soundscapeBasis}`}>
+                AUDIO · {PLANET_BY_ID[activePlanet].soundscapeBasis}
+              </div>
+              <div className="text-[8.5px] font-mono tracking-[0.04em] text-[#c2bdb3]/65 truncate">
+                MOONS · {(PLANET_BY_ID[activePlanet].moons ?? []).map((moon) => moon.name).join(' · ') || 'None known'}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
         {!nodesOpen ? (
           <button
             type="button"
@@ -1074,6 +1123,49 @@ export function GlobeView({
             </div>
           </div>
         )}
+
+        {/* Contextual Earth Cloud pill OR Overview hint beside Earth Nodes */}
+        {!nodesOpen && navMode === 'orbit' && activePlanet === 'EARTH' && (
+          <button
+            type="button"
+            onClick={() => setShowWeatherLayer((v) => !v)}
+            aria-pressed={showWeatherLayer}
+            title="Toggle live global cloud & precipitation layer"
+            className={`naut-glass-subtle hover:border-[#8dc2b5]/45 transition-colors rounded-full px-3 py-1.5 flex items-center gap-1.5 font-mono text-[9px] tracking-[0.1em] uppercase ${
+              showWeatherLayer ? 'text-[#d9f0ea]' : 'text-[#b9b4aa]/65'
+            }`}
+          >
+            <Cloud className={`w-3 h-3 ${showWeatherLayer ? 'text-[#8dc2b5]' : 'text-[#b9b4aa]/45'}`} />
+            <span
+              className="inline-block w-1.5 h-1.5 rounded-full"
+              style={{
+                backgroundColor: !showWeatherLayer
+                  ? '#6b7280'
+                  : globalSnapshot?.isLive
+                    ? '#7dd3c2'
+                    : '#e4b363',
+              }}
+            />
+            <span>
+              Clouds · {globalSnapshot ? (globalSnapshot.isLive ? 'LIVE' : 'BASE') : 'SYNC'}
+            </span>
+            {globalSnapshot && (
+              <span className="hidden xl:inline text-[#b9b4aa]/75 tabular-nums">
+                {globalSnapshot.observedAtUtc}
+              </span>
+            )}
+            <span className="text-[7.5px] px-1 py-[1px] rounded bg-white/10">
+              {showWeatherLayer ? 'ON' : 'OFF'}
+            </span>
+          </button>
+        )}
+
+        {!nodesOpen && navMode === 'overview' && (
+          <div className="naut-glass-subtle rounded-full px-3 py-1.5 flex items-center gap-1.5 font-mono text-[8.5px] tracking-[0.1em] uppercase text-[#ffd58a]">
+            <span>Overview · Click any planet</span>
+          </div>
+        )}
+        </div>
       </aside>
 
       {/* Right Column: Telemetry + Solar Map (hidden when aboard ISS to prevent overlap & frame Cupola cleanly) */}
@@ -1084,9 +1176,9 @@ export function GlobeView({
         aria-hidden={Boolean(transitionTargetId) || navMode === 'station'}
       >
         {/* Top: Scientific Heliocentric Telemetry (Planets vs Dwarf Planet, r vs a) */}
-        <aside className="pointer-events-auto w-[224px] sm:w-[248px] min-h-0 overflow-y-auto naut-no-scrollbar">
-          <div className="naut-glass rounded-xl px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2 text-[9px] font-mono tracking-[0.16em] text-[#ffb14d]/75 uppercase">
+        <aside className="pointer-events-auto w-[256px] min-h-0 overflow-y-auto naut-no-scrollbar">
+          <div className="naut-glass rounded-xl px-2.5 py-2">
+            <div className="flex items-center justify-between gap-2 text-[8.5px] font-mono tracking-[0.14em] text-[#ffb14d]/75 uppercase">
               <span>Ephemeris · ECLIPJ2000</span>
               <button
                 type="button"
@@ -1124,7 +1216,7 @@ export function GlobeView({
               <span>{distanceMetric === 'r' ? 'Current Sun dist' : 'Semi-major axis'}</span>
             </div>
 
-            <div className="space-y-0.5">
+            <div className="space-y-0">
               {PLANET_CATALOG.filter((row) => row.bodyClass === 'planet').map((row) => {
                 const isCurrent = activePlanet === row.id;
                 const isHov = hoveredPlanet?.name === row.name;
@@ -1141,7 +1233,7 @@ export function GlobeView({
                     onMouseEnter={() => setHoveredPlanet({ name: row.name, au: distFromCurrent })}
                     onMouseLeave={() => setHoveredPlanet(null)}
                     onClick={() => handleTeleportPlanet(row.id)}
-                    className={`w-full flex items-center gap-2 rounded px-1.5 py-[3px] -mx-0.5 text-left transition-colors cursor-pointer ${
+                    className={`w-full flex items-center gap-2 rounded px-1.5 py-[1.5px] -mx-0.5 text-left transition-colors cursor-pointer ${
                       isCurrent
                         ? 'bg-[#8dc2b5]/15 border border-[#8dc2b5]/35'
                         : isHov
@@ -1170,8 +1262,8 @@ export function GlobeView({
               })}
             </div>
 
-            <div className="mt-1.5 pt-1.5 border-t border-[#f2ede2]/[0.08]">
-              <div className="mb-0.5 font-mono text-[7.5px] tracking-[0.14em] text-[#b9b4aa]/55 uppercase">
+            <div className="mt-1 pt-1 border-t border-[#f2ede2]/[0.08]">
+              <div className="mb-0 font-mono text-[7px] tracking-[0.14em] text-[#b9b4aa]/55 uppercase">
                 Dwarf Planet
               </div>
               {PLANET_CATALOG.filter((row) => row.bodyClass === 'dwarf').map((row) => {
@@ -1219,8 +1311,8 @@ export function GlobeView({
               })}
             </div>
 
-            <div className="mt-1.5 pt-1.5 border-t border-[#f2ede2]/[0.08]">
-              <div className="mb-0.5 font-mono text-[7.5px] tracking-[0.14em] text-[#b9b4aa]/55 uppercase">
+            <div className="mt-1 pt-1 border-t border-[#f2ede2]/[0.08]">
+              <div className="mb-0 font-mono text-[7px] tracking-[0.14em] text-[#b9b4aa]/55 uppercase">
                 Low Earth Orbit · Station
               </div>
               <button
@@ -1253,7 +1345,7 @@ export function GlobeView({
               </div>
             </div>
 
-            <div className="mt-2 pt-1.5 border-t border-[#f2ede2]/[0.08] space-y-1 font-mono text-[8px] tracking-[0.08em] text-[#b9b4aa]/75">
+            <div className="mt-1 pt-1 border-t border-[#f2ede2]/[0.08] space-y-0.5 font-mono text-[7.5px] tracking-[0.06em] text-[#b9b4aa]/75">
               <div className="flex items-center justify-between gap-2">
                 <span>FRAME: ECLIPJ2000</span>
                 <button
@@ -1283,6 +1375,8 @@ export function GlobeView({
             activePlanet={activePlanet}
             playerPositionAu={playerPositionAu}
             isTraveling={isWarping}
+            navMode={navMode}
+            simRate={simClock.paused ? 0 : simClock.rateSecPerSec}
             isLive={simClock.isLive}
             audioEnabled={audioEnabled}
             onToggleAudio={onToggleAudio}
@@ -1324,7 +1418,7 @@ export function GlobeView({
         </div>
       )}
 
-      {/* Bottom-Center Flight Telemetry HUD (Cruise & Free Flight) OR Observer / Planetary Readout */}
+      {/* Bottom-Center: TimeWarpBar stands solely in orbit & overview; Flight HUD in cruise/free; ISS HUD in station */}
       {navMode === 'station' && issSnapshot && !transitionTargetId ? (
         <SpaceStationHUD
           snapshot={issSnapshot}
@@ -1337,18 +1431,17 @@ export function GlobeView({
         />
       ) : (
       <div
-        className={`pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 max-w-[680px] w-[calc(100%-3rem)] transition-opacity duration-500 flex flex-col items-center gap-1.5 ${
+        className={`pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 transition-opacity duration-500 flex flex-col items-center gap-1.5 ${
+          navMode === 'orbit' || navMode === 'overview'
+            ? 'w-auto max-w-[420px]'
+            : 'max-w-[680px] w-[calc(100%-3rem)]'
+        } ${
           transitionTargetId ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
-        {navMode === 'overview' ? (
-          <div className="w-full flex flex-col items-center gap-1.5">
-            <div className="pointer-events-auto naut-glass-subtle rounded-full px-3.5 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase text-[#ffd58a]">
-              <span>Heliocentric Overview · Click any planet to travel</span>
-            </div>
-            <TimeWarpBar snapshot={simClock} />
-          </div>
-        ) : navMode !== 'orbit' ? (
+        {navMode === 'orbit' || navMode === 'overview' ? (
+          <TimeWarpBar snapshot={simClock} />
+        ) : (
           <div className="pointer-events-auto w-full max-w-[540px] naut-glass rounded-2xl px-4 py-3 border-[#8dc2b5]/35 space-y-2 animate-naut-fade">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.14em] uppercase text-[#f4f1ea]">
@@ -1425,93 +1518,6 @@ export function GlobeView({
                   : 'WASD fly · Q/E vert · Shift boost · Drag steer'}
               </span>
             </div>
-          </div>
-        ) : activePlanet === 'EARTH' ? (
-          <div className="flex flex-col items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowWeatherLayer((v) => !v)}
-              aria-pressed={showWeatherLayer}
-              title="Toggle live global cloud & precipitation layer"
-              className={`pointer-events-auto naut-glass-subtle hover:border-[#8dc2b5]/45 transition-colors rounded-full px-3.5 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase ${
-                showWeatherLayer ? 'text-[#d9f0ea]' : 'text-[#b9b4aa]/65'
-              }`}
-            >
-              <Cloud className={`w-3 h-3 ${showWeatherLayer ? 'text-[#8dc2b5]' : 'text-[#b9b4aa]/45'}`} />
-              <span
-                className="inline-block w-1.5 h-1.5 rounded-full"
-                style={{
-                  backgroundColor: !showWeatherLayer
-                    ? '#6b7280'
-                    : globalSnapshot?.isLive
-                      ? '#7dd3c2'
-                      : '#e4b363',
-                }}
-              />
-              <span>
-                Global Cloud &amp; Precip ·{' '}
-                {globalSnapshot ? (globalSnapshot.isLive ? 'LIVE' : 'BASELINE') : 'SYNCING'}
-              </span>
-              {globalSnapshot && (
-                <>
-                  <span className="opacity-35">·</span>
-                  <span className="text-[#b9b4aa]/75 tabular-nums">{globalSnapshot.observedAtUtc}</span>
-                </>
-              )}
-              <span className="ml-0.5 text-[8px] px-1.5 py-[1px] rounded bg-white/10">
-                {showWeatherLayer ? 'ON' : 'OFF'}
-              </span>
-            </button>
-            <TimeWarpBar snapshot={simClock} />
-          </div>
-        ) : (
-          <div className="w-full flex flex-col items-center gap-1.5">
-          <div className="pointer-events-auto w-full naut-glass rounded-xl px-4 py-2 flex items-center justify-between gap-4 animate-naut-fade">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.12em] text-[#f4f1ea] flex-wrap">
-                <span
-                  className="inline-block w-2 h-2 rounded-full"
-                  style={{ backgroundColor: PLANET_BY_ID[activePlanet].color }}
-                />
-                <span>{PLANET_BY_ID[activePlanet].name}</span>
-                {PLANET_BY_ID[activePlanet].bodyClass === 'dwarf' && (
-                  <span className="text-[8px] px-1.5 py-[1px] rounded bg-white/10 text-[#d8d3c8]">DWARF PLANET</span>
-                )}
-                <span className="text-[#ffb14d]/85 tabular-nums">
-                  r {(liveHelioRadiiAu[activePlanet] ?? PLANET_BY_ID[activePlanet].semiMajorAxisAu).toFixed(2)} AU · a {PLANET_BY_ID[activePlanet].semiMajorAxisAu.toFixed(2)} AU · e {PLANET_BY_ID[activePlanet].eccentricity.toFixed(3)}
-                </span>
-              </div>
-              <div className="mt-0.5 text-[11px] text-[#c8c3b9] truncate">
-                {PLANET_BY_ID[activePlanet].atmosphereLabel}
-              </div>
-              {PLANET_BY_ID[activePlanet].visualNote && (
-                <div className="mt-0.5 text-[9px] font-mono text-[#ffd58a]/80 truncate" title={PLANET_BY_ID[activePlanet].visualNote}>
-                  VISUAL NOTE · {PLANET_BY_ID[activePlanet].visualNote}
-                </div>
-              )}
-              <div
-                className="mt-1 text-[9px] font-mono tracking-[0.04em] text-[#8dc2b5]/80 truncate"
-                title={`Interpretive data sonification, not sound heard traveling through space. Basis: ${PLANET_BY_ID[activePlanet].soundscapeBasis}`}
-              >
-                DATA SONIFICATION · {PLANET_BY_ID[activePlanet].soundscapeBasis}
-              </div>
-              <div
-                className="text-[9px] font-mono tracking-[0.04em] text-[#c2bdb3]/65 truncate"
-                title={`Featured known moons: ${(PLANET_BY_ID[activePlanet].moons ?? []).map((moon) => moon.name).join(', ') || 'none'}`}
-              >
-                FEATURED MOONS · {(PLANET_BY_ID[activePlanet].moons ?? []).map((moon) => moon.name).join(' · ') || 'None known'}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleTeleportPlanet('EARTH')}
-              className="shrink-0 rounded-lg bg-[#2f625c]/80 hover:bg-[#3a7a72] transition-colors px-3 py-1.5 font-mono text-[10.5px] text-[#f4f1ea] flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <ArrowLeft className="w-3 h-3" />
-              <span>Return to Earth</span>
-            </button>
-          </div>
-          <TimeWarpBar snapshot={simClock} />
           </div>
         )}
       </div>

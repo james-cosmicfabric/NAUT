@@ -55,7 +55,7 @@ import {
   type IssTelemetryState,
 } from '../../services/issOrbitalService';
 import { useSpaceStationScene } from '../iss/SpaceStationModel';
-import { EarthOrbitIssMarker } from '../iss/EarthOrbitIssMarker';
+import { EarthOrbitIssMarker, type IssSyncPayload } from '../iss/EarthOrbitIssMarker';
 import {
   AIRLOCK_Z,
   CUPOLA_X,
@@ -102,7 +102,7 @@ export interface SpatialFrameData {
   isTraveling: boolean;
   travelTargetId: PlanetId | null;
   travelingToIss: boolean;
-  playerPositionAu: { x: number; y: number };
+  playerPositionAu: { x: number; y: number; headingRad: number; distSunAu: number };
   sunBearingDeltaDeg: number;
   sunInFront: boolean;
   speedText: string;
@@ -1271,6 +1271,7 @@ function GlobeScene({
   const liveEarthSunDirRef = useRef(sunDirectionForBody('EARTH', new Date()));
   const earthCenterDistRef = useRef(getPlanetOrbitDistance('EARTH'));
   const liveEarthQuatRef = useRef(new THREE.Quaternion());
+  const issSyncRef = useRef<IssSyncPayload | null>(null);
   const tmpVecA = useMemo(() => new THREE.Vector3(), []);
   const tmpVecB = useMemo(() => new THREE.Vector3(), []);
   const tmpVecC = useMemo(() => new THREE.Vector3(), []);
@@ -1293,6 +1294,9 @@ function GlobeScene({
   useEffect(() => {
     liveEarthQuatRef.current.copy(earthQuat);
     liveEarthSunDirRef.current.copy(earthSunDir);
+    if (earthRotatingGroupRef.current) {
+      earthRotatingGroupRef.current.quaternion.copy(earthQuat);
+    }
   }, [earthQuat, earthSunDir]);
 
   // Per-planet sun direction vectors (updated in useFrame without re-renders).
@@ -2003,13 +2007,24 @@ function GlobeScene({
       }
     });
 
-    // Live ISS world transform & attitude (used by marker, approach tracking, and interior/EVA)
+    // Live ISS world transform & attitude (single source of truth for marker, ring, reticle, and interior/EVA)
     const issXf = computeIssWorldTransform(
       simDate,
       liveEarthHelio,
       liveEarthQuat,
       liveEarthSunDirRef.current
     );
+    if (!issSyncRef.current) {
+      issSyncRef.current = {
+        simMs,
+        simRate,
+        earthLocalPos: issXf.earthLocalPos.clone(),
+      };
+    } else {
+      issSyncRef.current.simMs = simMs;
+      issSyncRef.current.simRate = simRate;
+      issSyncRef.current.earthLocalPos.copy(issXf.earthLocalPos);
+    }
 
     // Live debug: tone-mapping exposure + Earth night-side lighting tuning
     gl.toneMappingExposure = debug.exposure;
@@ -2578,6 +2593,11 @@ function GlobeScene({
         );
       }
 
+      const camHelioX = origin.x + camera.position.x;
+      const camHelioY = origin.y + camera.position.y;
+      const camHelioZ = origin.z + camera.position.z;
+      const playerHeadingRad = Math.atan2(-tmpForward.z, tmpForward.x);
+
       onSpatialFrameRef.current({
         width: size.width,
         height: size.height,
@@ -2591,8 +2611,10 @@ function GlobeScene({
         travelingToIss:
           navModeRef.current === 'cruise' && activePlanRef.current?.targetKind === 'iss',
         playerPositionAu: {
-          x: sceneOriginRef.current.x / SCENE_UNITS_PER_AU,
-          y: sceneOriginRef.current.z / SCENE_UNITS_PER_AU,
+          x: camHelioX / SCENE_UNITS_PER_AU,
+          y: camHelioZ / SCENE_UNITS_PER_AU,
+          headingRad: playerHeadingRad,
+          distSunAu: Math.hypot(camHelioX, camHelioY, camHelioZ) / SCENE_UNITS_PER_AU,
         },
         sunBearingDeltaDeg,
         sunInFront,
@@ -2673,8 +2695,8 @@ function GlobeScene({
           planetGroupRefs.current.EARTH = node;
         }}
       >
-        {/* Earth surface, live weather layer, halo, beacons & live ISS orbit rotated in real time */}
-        <group ref={earthRotatingGroupRef} quaternion={earthQuat}>
+        {/* Earth surface, live weather layer, halo, beacons & live ISS orbit rotated strictly by liveEarthQuat (no stale JSX quaternion!) */}
+        <group ref={earthRotatingGroupRef}>
           <mesh
             ref={globeMeshRef}
             material={earthShaderMat}
@@ -2701,6 +2723,7 @@ function GlobeScene({
               !transitionTargetId
             }
             hideMarkerMesh={issFgActiveState}
+            issSyncRef={issSyncRef}
             onSelectIss={() => onSelectIss?.()}
           />
 

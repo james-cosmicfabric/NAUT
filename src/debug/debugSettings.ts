@@ -54,7 +54,7 @@ export const DEFAULT_DEBUG_SETTINGS: DebugSettings = {
   sunBloom: 0.16,
   earthHalo: 0.6,
   exposure: 1.08,
-  showPlanetOrbits: true,
+  showPlanetOrbits: false,
   showMoonOrbits: true,
   showMoonLabels: true,
   windowLight: 3.0,
@@ -64,7 +64,7 @@ export const DEFAULT_DEBUG_SETTINGS: DebugSettings = {
   campfiresEnabled: true,
 };
 
-const STORAGE_KEY = 'naut-debug-settings-v1.2-ss';
+const STORAGE_KEY = 'naut-debug-settings-v1.3';
 
 function loadState(): DebugSettings {
   try {

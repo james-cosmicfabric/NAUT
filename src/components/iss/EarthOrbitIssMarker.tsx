@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
@@ -7,32 +7,43 @@ import {
   computeIssStateAt,
   type IssTelemetryState,
 } from '../../services/issOrbitalService';
+import { getSimTimeMs } from '../../services/simulationClock';
 import { formatCoordinates } from '../../data/placeRegistry';
+
+export interface IssSyncPayload {
+  simMs: number;
+  simRate: number;
+  earthLocalPos: THREE.Vector3;
+}
 
 interface EarthOrbitIssMarkerProps {
   visible: boolean;
   hideMarkerMesh: boolean;
+  issSyncRef: MutableRefObject<IssSyncPayload | null>;
   onSelectIss: () => void;
 }
 
 /**
  * Renders the 51.63° inclined LEO orbital path loop around Earth plus a clickable
  * miniature 3D ISS beacon & hover telemetry card inside Earth's rotating frame.
+ * Synchronized directly from GlobeCanvas's single-tick `issSyncRef` so the 3D marker,
+ * cyan orbit ring, and DOM sky reticle never diverge even at 1 YR/S time-lapse.
  */
 export function EarthOrbitIssMarker({
   visible,
   hideMarkerMesh,
+  issSyncRef,
   onSelectIss,
 }: EarthOrbitIssMarkerProps) {
   const markerRef = useRef<THREE.Group>(null);
   const pulseRingRef = useRef<THREE.Mesh>(null);
-  const lastOrbitRefreshRef = useRef(0);
+  const lastOrbitRefreshRef = useRef(getSimTimeMs());
   const [hovered, setHovered] = useState(false);
-  const [telemetry, setTelemetry] = useState<IssTelemetryState>(() => computeIssStateAt());
+  const [telemetry, setTelemetry] = useState<IssTelemetryState>(() => computeIssStateAt(getSimTimeMs()));
 
   const { orbitLine, orbitGeom, orbitMat } = useMemo(() => {
     const geom = new THREE.BufferGeometry();
-    const initialPts = computeIssOrbitRingLocal(Date.now(), 256);
+    const initialPts = computeIssOrbitRingLocal(getSimTimeMs(), 256);
     geom.setAttribute('position', new THREE.BufferAttribute(initialPts, 3));
     const mat = new THREE.LineBasicMaterial({
       color: '#7dd3fc',
@@ -53,24 +64,31 @@ export function EarthOrbitIssMarker({
 
   useEffect(() => {
     if (!hovered) return;
-    setTelemetry(computeIssStateAt());
-    const id = window.setInterval(() => setTelemetry(computeIssStateAt()), 1000);
+    setTelemetry(computeIssStateAt(getSimTimeMs()));
+    const id = window.setInterval(() => setTelemetry(computeIssStateAt(getSimTimeMs())), 1000);
     return () => window.clearInterval(id);
   }, [hovered]);
 
   useFrame(({ clock }) => {
     if (!visible) return;
-    const nowMs = Date.now();
-    const s = computeIssStateAt(nowMs);
-    const r = 1 + s.altitudeKm / 6378.1366;
-    const polar = ((90 - s.lat) * Math.PI) / 180;
-    const theta = ((s.lon + 180) * Math.PI) / 180;
-    const x = -r * Math.sin(polar) * Math.cos(theta);
-    const y = r * Math.cos(polar);
-    const z = r * Math.sin(polar) * Math.sin(theta);
+    const sync = issSyncRef.current;
+    const simMs = sync ? sync.simMs : getSimTimeMs();
+    const simRate = sync ? sync.simRate : 1;
 
     if (markerRef.current) {
-      markerRef.current.position.set(x, y, z);
+      if (sync) {
+        markerRef.current.position.copy(sync.earthLocalPos);
+      } else {
+        const s = computeIssStateAt(simMs);
+        const r = 1 + s.altitudeKm / 6378.1366;
+        const polar = ((90 - s.lat) * Math.PI) / 180;
+        const theta = ((s.lon + 180) * Math.PI) / 180;
+        markerRef.current.position.set(
+          -r * Math.sin(polar) * Math.cos(theta),
+          r * Math.cos(polar),
+          r * Math.sin(polar) * Math.sin(theta)
+        );
+      }
       markerRef.current.lookAt(0, 0, 0);
     }
 
@@ -84,11 +102,12 @@ export function EarthOrbitIssMarker({
         : (1 - phase) * 0.7;
     }
 
-    // Refresh the 256-vertex orbit track loop every ~15s to track Earth rotation
-    if (nowMs - lastOrbitRefreshRef.current > 15_000) {
-      lastOrbitRefreshRef.current = nowMs;
+    // Keep the 256-vertex cyan LEO orbit ring strictly locked to the exact same `simMs`
+    // as the 3D miniature ISS and the DOM sky reticle.
+    if (Math.abs(simRate) > 10 || Math.abs(simMs - lastOrbitRefreshRef.current) > 10_000) {
+      lastOrbitRefreshRef.current = simMs;
       const attr = orbitGeom.getAttribute('position') as THREE.BufferAttribute;
-      const pts = computeIssOrbitRingLocal(nowMs, 256);
+      const pts = computeIssOrbitRingLocal(simMs, 256);
       (attr.array as Float32Array).set(pts);
       attr.needsUpdate = true;
     }
