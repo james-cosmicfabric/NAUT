@@ -125,10 +125,10 @@ export function createInitialAirlockState(): AirlockState {
 export function canInteractAirlock(pos: THREE.Vector3, phase: AirlockPhase): boolean {
   const radYZ = Math.hypot(pos.y, pos.z - AIRLOCK_Z);
   if (phase === 'pressurized') {
-    return pos.x >= 2.6 && pos.x <= 7.7 && radYZ <= 1.65;
+    return pos.x >= 2.4 && pos.x <= 7.75 && radYZ <= 1.85;
   }
   if (phase === 'vacuum_eva') {
-    return pos.x >= 5.1 && pos.x <= 11.2 && radYZ <= 3.2;
+    return pos.x >= 5.1 && pos.x <= 14.0 && radYZ <= 5.2;
   }
   return false;
 }
@@ -143,21 +143,22 @@ export function triggerAirlockCycle(
   airlock: AirlockState
 ): { started: boolean; mode?: 'depressurize' | 'repressurize' } {
   if (!canInteractAirlock(pos, airlock.phase)) return { started: false };
+  const radYZ = Math.hypot(pos.y, pos.z - AIRLOCK_Z);
 
   if (airlock.phase === 'pressurized') {
-    // Center safely inside Crew Lock chamber so Inner Hatch 1 swings shut cleanly behind user
-    pos.x = THREE.MathUtils.clamp(pos.x, 5.85, 7.05);
-    pos.y *= 0.3;
-    pos.z = AIRLOCK_Z + (pos.z - AIRLOCK_Z) * 0.3;
-    velocity.set(0, 0, 0);
+    // Let stepAstronautZeroG smoothly glide into the Crew Lock chamber unless already centered inside
+    if (!(pos.x >= 5.65 && pos.x <= 7.25 && radYZ <= 0.65)) {
+      velocity.set(0, 0, 0);
+    } else {
+      velocity.multiplyScalar(0.15);
+    }
     airlock.phase = 'depressurizing';
     airlock.timer = 0;
     return { started: true, mode: 'depressurize' };
   }
 
   if (airlock.phase === 'vacuum_eva') {
-    // Pull smoothly inside Crew Lock chamber before Outer Hatch 2 seals
-    pos.set(6.4, 0, AIRLOCK_Z);
+    // Smoothly glide inside Crew Lock chamber before Outer Hatch 2 seals
     velocity.set(0, 0, 0);
     airlock.phase = 'repressurizing';
     airlock.timer = 0;
@@ -230,6 +231,8 @@ export function stepAirlockState(
       airlock.pressureKpa = 101.3;
       airlock.phase = 'pressurized';
       airlock.timer = 0;
+      // Gentle inward zero-G drift back into the Equipment Lock as Hatch 1 opens
+      velocity.set(-0.65, 0, 0);
       return 'entered_cabin';
     }
   }
@@ -324,16 +327,16 @@ function sdfInteriorPressurized(x: number, y: number, z: number): number {
   // Quest Equipment Lock (Starboard branch off Unity)
   const equipLock = sdCylinderX(x, y, z, 0, AIRLOCK_Z, 0.6, 5.1, 1.32);
   // Hatch 1 open doorway tunnel (Inner Pressure Hatch at x = 5.20 m)
-  const hatch1Door = sdCylinderX(x, y, z, 0, AIRLOCK_Z, 4.9, 5.5, 0.85);
+  const hatch1Door = sdCylinderX(x, y, z, 0, AIRLOCK_Z, 4.85, 5.55, 1.10);
   // Quest Crew Lock pressure chamber (sealed at Outer Hatch 2 x = 7.70 m)
-  const crewLock = sdCylinderX(x, y, z, 0, AIRLOCK_Z, 5.3, 7.6, 0.98);
+  const crewLock = sdCylinderX(x, y, z, 0, AIRLOCK_Z, 5.25, 7.62, 1.16);
 
   return Math.min(main, tranquility, cupola, equipLock, hatch1Door, crewLock);
 }
 
 /** Negative inside sealed Crew Lock chamber during depressurization / repressurization. */
 function sdfCrewLockSealed(x: number, y: number, z: number): number {
-  return sdCylinderX(x, y, z, 0, AIRLOCK_Z, 5.32, 7.58, 0.96);
+  return sdCylinderX(x, y, z, 0, AIRLOCK_Z, 5.38, 7.56, 1.14);
 }
 
 /** Positive in open space outside the station hull, negative inside solid modules/truss/arrays. */
@@ -362,8 +365,11 @@ function sdfExteriorEva(x: number, y: number, z: number): number {
     d = Math.min(d, sdBox(x, y, z, wx - 6.0, wx + 6.0, 2.0, 4.2, 5.2, 39.5));
   }
 
-  // CSG-subtract the open Crew Lock portal cavity when Hatch 2 is open (Inner Hatch 1 at x=5.20 stays solid)
-  const openPortal = sdCylinderX(x, y, z, 0, AIRLOCK_Z, 5.32, 8.8, 0.8);
+  // CSG-subtract the open Crew Lock portal cavity with a flared porch funnel so approaching
+  // from off-axis glides smoothly into the open hatch (Inner Hatch 1 at x=5.20 stays solid)
+  const crewCavity = sdCylinderX(x, y, z, 0, AIRLOCK_Z, 5.40, 8.20, 1.12);
+  const porchFunnel = sdCylinderX(x, y, z, 0, AIRLOCK_Z, 7.58, 9.20, 1.48);
+  const openPortal = Math.min(crewCavity, porchFunnel);
   return Math.max(d, -openPortal);
 }
 
@@ -447,6 +453,11 @@ export function stepAstronautZeroG(
 
   if (isCycling) {
     velocity.multiplyScalar(Math.exp(-clampedDt * 8));
+    // Smoothly glide into the center of the Crew Lock chamber before the hatch finishes sealing
+    const glide = 1 - Math.exp(-clampedDt * 8.5);
+    pos.x = THREE.MathUtils.lerp(pos.x, 6.45, glide);
+    pos.y = THREE.MathUtils.lerp(pos.y, 0, glide);
+    pos.z = THREE.MathUtils.lerp(pos.z, AIRLOCK_Z, glide);
   } else if (thrusting) {
     const desiredVx = _thrust.x * targetSpeed;
     const desiredVy = _thrust.y * targetSpeed;
@@ -479,15 +490,18 @@ export function stepAstronautZeroG(
         }
       }
     } else if (isCycling) {
-      const d = sdfCrewLockSealed(pos.x, pos.y, pos.z);
-      const limit = -ASTRONAUT_RADIUS;
-      if (d > limit) {
-        collided = true;
-        evalNormal(sdfCrewLockSealed, pos.x, pos.y, pos.z, _normal);
-        pos.addScaledVector(_normal, -(d - limit));
-        const vn = velocity.dot(_normal);
-        if (vn > 0) {
-          velocity.addScaledVector(_normal, -vn * 1.12);
+      // Only enforce sealed Crew Lock containment once the astronaut has glided inside past the porch
+      if (pos.x <= 7.45 && Math.hypot(pos.y, pos.z - AIRLOCK_Z) <= 0.95) {
+        const d = sdfCrewLockSealed(pos.x, pos.y, pos.z);
+        const limit = -ASTRONAUT_RADIUS;
+        if (d > limit) {
+          collided = true;
+          evalNormal(sdfCrewLockSealed, pos.x, pos.y, pos.z, _normal);
+          pos.addScaledVector(_normal, -(d - limit));
+          const vn = velocity.dot(_normal);
+          if (vn > 0) {
+            velocity.addScaledVector(_normal, -vn * 1.12);
+          }
         }
       }
     } else {

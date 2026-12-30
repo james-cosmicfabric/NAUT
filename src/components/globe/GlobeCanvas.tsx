@@ -54,6 +54,7 @@ import {
   computeIssWorldTransform,
   type IssTelemetryState,
 } from '../../services/issOrbitalService';
+import { IssEarthTileStreamer } from '../../services/issEarthTileService';
 import { useSpaceStationScene } from '../iss/SpaceStationModel';
 import { EarthOrbitIssMarker, type IssSyncPayload } from '../iss/EarthOrbitIssMarker';
 import {
@@ -429,16 +430,25 @@ function RayleighAtmosphereHalo({
           float ndv = dot(vWorldNormal, viewDir);
           float rimRaw = clamp(0.62 - ndv, 0.0, 1.0);
           float orbitRim = pow(rimRaw, 4.2) * smoothstep(0.0, 0.42, rimRaw);
-          float leoRim = pow(clamp(-ndv / 0.195, 0.0, 1.0), 2.3);
+
+          // Crisp multi-band 100 km LEO limb: bright electric-cyan-white inner band fading to deep cobalt-indigo
+          float leoT = clamp(-ndv / 0.175, 0.0, 1.0);
+          float leoInnerBand = pow(leoT, 1.65);
+          float leoOuterFade = pow(leoT, 4.2);
+          float leoRim = leoInnerBand * 0.78 + leoOuterFade * 0.52;
           float rim = mix(orbitRim, leoRim, uLeoBlend);
 
           float sunDot = dot(vWorldNormal, normalize(uSunDir));
           float sunSide = smoothstep(-0.08, 0.36, sunDot);
           vec3 dayBlue = vec3(0.34, 0.66, 1.0);
-          vec3 duskTint = vec3(0.95, 0.56, 0.34);
+          vec3 leoLowCyan = vec3(0.68, 0.90, 1.0);
+          vec3 leoUpperIndigo = vec3(0.14, 0.36, 0.95);
+          vec3 leoGrad = mix(leoUpperIndigo, leoLowCyan, smoothstep(0.18, 0.84, leoT));
+          vec3 baseAtmos = mix(dayBlue, leoGrad, uLeoBlend);
+          vec3 duskTint = vec3(0.98, 0.56, 0.32);
           float twilight = exp(-pow(sunDot * 5.0, 2.0)) * sunSide;
-          vec3 col = mix(dayBlue, duskTint, twilight * 0.36) * (0.35 + sunSide * 1.08);
-          float alpha = rim * sunSide * uIntensity * mix(0.88, 1.05, uLeoBlend);
+          vec3 col = mix(baseAtmos, duskTint, twilight * mix(0.36, 0.44, uLeoBlend)) * (0.35 + sunSide * 1.15);
+          float alpha = rim * sunSide * uIntensity * mix(0.88, 1.12, uLeoBlend);
           gl_FragColor = vec4(col, max(alpha, 0.0));
         }
       `,
@@ -457,7 +467,7 @@ function RayleighAtmosphereHalo({
     const leoBlend = 1.0 - THREE.MathUtils.smoothstep(d, 1.1, 1.45);
     mat.uniforms.uLeoBlend.value = leoBlend;
     if (meshRef.current) {
-      const s = THREE.MathUtils.lerp(1.068, 1.019, leoBlend);
+      const s = THREE.MathUtils.lerp(1.068, 1.016, leoBlend);
       meshRef.current.scale.setScalar(s);
     }
   });
@@ -466,7 +476,7 @@ function RayleighAtmosphereHalo({
 
   return (
     <mesh ref={meshRef} scale={1.068} material={mat}>
-      <sphereGeometry args={[GLOBE_RADIUS, 160, 112]} />
+      <sphereGeometry args={[GLOBE_RADIUS, 256, 192]} />
     </mesh>
   );
 }
@@ -480,11 +490,14 @@ function LiveEarthWeatherLayer({
   sunDirRef,
   weatherTex,
   visible,
+  earthCenterDistRef,
 }: {
   sunDirRef: MutableRefObject<THREE.Vector3>;
   weatherTex: THREE.DataTexture | null;
   visible: boolean;
+  earthCenterDistRef: MutableRefObject<number>;
 }) {
+  const meshRef = useRef<THREE.Mesh>(null);
   const matRef = useRef<THREE.ShaderMaterial>(null);
   const opacityRef = useRef(0);
 
@@ -502,6 +515,7 @@ function LiveEarthWeatherLayer({
         uSunDir: { value: sunDirRef.current.clone().normalize() },
         uWeatherTex: { value: emptyTex },
         uOpacity: { value: 0 },
+        uLeoBlend: { value: 0 },
       },
       vertexShader: `
         varying vec2 vUv;
@@ -521,6 +535,7 @@ function LiveEarthWeatherLayer({
         uniform vec3 uSunDir;
         uniform sampler2D uWeatherTex;
         uniform float uOpacity;
+        uniform float uLeoBlend;
         varying vec2 vUv;
         varying vec3 vObjPos;
         varying vec3 vWorldNormal;
@@ -577,14 +592,25 @@ function LiveEarthWeatherLayer({
           float fine = fbm3(p * 18.0 + warp * 0.9);
           float detail = macro * 0.62 + fine * 0.38;
 
+          // High-frequency cumulus cells & cloud streets visible from ISS (420 km altitude)
+          float cumulusMask = 1.0;
+          if (uLeoBlend > 0.01) {
+            float midCells = fbm3(p * 52.0 + warp * 1.4);
+            float microPuffs = noise3(p * 145.0 + warp * 2.1);
+            float leoDetail = midCells * 0.68 + microPuffs * 0.32;
+            detail = mix(detail, detail * 0.58 + leoDetail * 0.42, uLeoBlend);
+            cumulusMask = mix(1.0, smoothstep(0.28, 0.72, leoDetail) * 0.78 + 0.38, uLeoBlend);
+          }
+
           // Natural cyclonic/filamentary texture leaving clear zones open
           float covMask = smoothstep(0.06, 0.94, cloudCover);
           float threshold = mix(0.68, 0.31, covMask);
-          float wisp = smoothstep(threshold - 0.09, threshold + 0.21, detail);
-          float texMod = 0.52 + 0.48 * smoothstep(0.34, 0.68, fine);
+          float edgeSoft = mix(0.09, 0.11, uLeoBlend);
+          float wisp = smoothstep(threshold - edgeSoft, threshold + mix(0.21, 0.20, uLeoBlend), detail);
+          float texMod = (0.52 + 0.48 * smoothstep(0.32, 0.70, fine)) * mix(1.0, 0.72 + 0.42 * cumulusMask, uLeoBlend);
           float alpha = wisp * texMod * (0.14 + covMask * 0.56);
           alpha = max(alpha, max(rainAmt, snowAmt) * wisp * (0.24 + texMod * 0.34));
-          alpha = clamp(alpha, 0.0, 0.64) * uOpacity;
+          alpha = clamp(alpha, 0.0, mix(0.64, 0.70, uLeoBlend)) * uOpacity;
           if (alpha < 0.012) discard;
 
           vec3 N = normalize(vWorldNormal);
@@ -594,7 +620,7 @@ function LiveEarthWeatherLayer({
           float twilight = exp(-pow((ndl + 0.02) * 8.0, 2.0)) * dayLit;
 
           // Base neutral cloud albedo (crisp day white, pitch-dark on unlit night side)
-          vec3 cloudDay = vec3(0.95, 0.96, 0.97);
+          vec3 cloudDay = vec3(0.95, 0.96, 0.97) * mix(1.0, 0.88 + 0.20 * cumulusMask, uLeoBlend);
           vec3 cloudNight = vec3(0.02, 0.03, 0.05);
           vec3 col = mix(cloudNight, cloudDay, dayLit);
           col = mix(col, vec3(0.95, 0.68, 0.46), twilight * 0.28);
@@ -634,16 +660,24 @@ function LiveEarthWeatherLayer({
     const dt = Math.min(rawDelta, 0.05);
     const targetOpacity = weatherTex && visible ? 1.0 : 0.0;
     opacityRef.current = THREE.MathUtils.lerp(opacityRef.current, targetOpacity, 1 - Math.exp(-dt * 4.5));
+    const leoBlend = 1.0 - THREE.MathUtils.smoothstep(earthCenterDistRef.current, 1.12, 1.48);
+    // Fade out procedural Perlin clouds completely in ISS LEO so real NASA VIIRS clouds shine cleanly
+    const leoFadeOut = 1.0 - THREE.MathUtils.smoothstep(leoBlend, 0.12, 0.55);
+    if (meshRef.current) {
+      meshRef.current.scale.setScalar(THREE.MathUtils.lerp(1.009, 1.0032, leoBlend));
+      meshRef.current.visible = opacityRef.current * leoFadeOut > 0.006;
+    }
     if (matRef.current) {
       matRef.current.uniforms.uTime.value = clock.getElapsedTime();
       matRef.current.uniforms.uSunDir.value.copy(sunDirRef.current).normalize();
-      matRef.current.uniforms.uOpacity.value = opacityRef.current;
+      matRef.current.uniforms.uOpacity.value = opacityRef.current * leoFadeOut;
+      matRef.current.uniforms.uLeoBlend.value = leoBlend;
     }
   });
 
   return (
-    <mesh scale={1.009} renderOrder={2}>
-      <sphereGeometry args={[GLOBE_RADIUS, 160, 112]} />
+    <mesh ref={meshRef} scale={1.009} renderOrder={2}>
+      <sphereGeometry args={[GLOBE_RADIUS, 256, 192]} />
       <primitive object={cloudMat} ref={matRef} attach="material" />
     </mesh>
   );
@@ -1852,6 +1886,14 @@ function GlobeScene({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transitionTargetId, places, camera, earthQuat, onWarpStateChange]);
 
+  // 4-tier NASA GIBS satellite photography streamer (VIIRS TrueColor Z6/Z8/Z9 + Black Marble Z7)
+  const leoTileStreamer = useMemo(() => new IssEarthTileStreamer(), []);
+  useEffect(() => {
+    return () => {
+      leoTileStreamer.dispose();
+    };
+  }, [leoTileStreamer]);
+
   // Load local NASA Earth textures cleanly
   const earthShaderMat = useMemo(() => {
     const loader = new THREE.TextureLoader();
@@ -1872,16 +1914,27 @@ function GlobeScene({
         uNightMap: { value: nightMap },
         uBumpMap: { value: bumpMap },
         uWaterMap: { value: waterMap },
+        uLeoOuterMap: { value: leoTileStreamer.outer.texture },
+        uLeoOuterParams: { value: leoTileStreamer.outer.params },
+        uLeoMidMap: { value: leoTileStreamer.mid.texture },
+        uLeoMidParams: { value: leoTileStreamer.mid.params },
+        uLeoCoreMap: { value: leoTileStreamer.core.texture },
+        uLeoCoreParams: { value: leoTileStreamer.core.params },
+        uLeoNightMap: { value: leoTileStreamer.night.texture },
+        uLeoNightParams: { value: leoTileStreamer.night.params },
+        uLeoBlend: { value: 0.0 },
         uSunDir: { value: earthSunDir.clone().normalize() },
         uCityLights: { value: 1.0 },
         uNightTerrain: { value: 1.0 },
       },
       vertexShader: `
         varying vec2 vUv;
+        varying vec3 vObjPos;
         varying vec3 vWorldNormal;
         varying vec3 vWorldPos;
         void main() {
           vUv = uv;
+          vObjPos = normalize(position);
           vWorldNormal = normalize(mat3(modelMatrix) * normal);
           vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -1892,19 +1945,73 @@ function GlobeScene({
         uniform sampler2D uNightMap;
         uniform sampler2D uBumpMap;
         uniform sampler2D uWaterMap;
+        uniform sampler2D uLeoOuterMap;
+        uniform vec4 uLeoOuterParams;
+        uniform sampler2D uLeoMidMap;
+        uniform vec4 uLeoMidParams;
+        uniform sampler2D uLeoCoreMap;
+        uniform vec4 uLeoCoreParams;
+        uniform sampler2D uLeoNightMap;
+        uniform vec4 uLeoNightParams;
+        uniform float uLeoBlend;
         uniform vec3 uSunDir;
         uniform float uCityLights;
         uniform float uNightTerrain;
         varying vec2 vUv;
+        varying vec3 vObjPos;
         varying vec3 vWorldNormal;
         varying vec3 vWorldPos;
+
+        vec4 sampleMercatorAtlas(sampler2D atlas, vec4 params, float lonRad, float latRad) {
+          float cLat = clamp(latRad, -1.48, 1.48);
+          float n = params.w;
+          float mx = (lonRad / 6.28318530718 + 0.5) * n;
+          float my = (1.0 - log(tan(cLat) + 1.0 / max(0.01, cos(cLat))) / 3.14159265359) * 0.5 * n;
+          float dx = mod(mx - params.x + n, n);
+          float dy = my - params.y;
+          vec2 tuv = vec2(dx, dy) / params.z;
+          if (tuv.x <= 0.002 || tuv.x >= 0.998 || tuv.y <= 0.002 || tuv.y >= 0.998) {
+            return vec4(0.0);
+          }
+          float edge = smoothstep(0.0, 0.10, tuv.x) * smoothstep(1.0, 0.90, tuv.x)
+                     * smoothstep(0.0, 0.10, tuv.y) * smoothstep(1.0, 0.90, tuv.y);
+          vec4 s = texture2D(atlas, tuv);
+          return vec4(s.rgb, s.a * edge);
+        }
 
         void main() {
           vec3 N = normalize(vWorldNormal);
           vec3 L = normalize(uSunDir);
           vec3 V = normalize(cameraPosition - vWorldPos + vec3(1e-7));
+          float mu = clamp(dot(N, V), 0.0, 1.0);
 
-          // Guard pole tangent against zero-length cross product NaN
+          vec3 dayCol = texture2D(uDayMap, vUv).rgb;
+          vec3 nightLights = texture2D(uNightMap, vUv).rgb;
+          float isWater = texture2D(uWaterMap, vUv).r;
+
+          float latRad = asin(clamp(vObjPos.y, -1.0, 1.0));
+          float lonRad = atan(-vObjPos.z, vObjPos.x);
+
+          // 3-tier gaze-targeted NASA VIIRS TrueColor satellite photography
+          float satCoverage = 0.0;
+          if (uLeoBlend > 0.01) {
+            vec4 outerS = sampleMercatorAtlas(uLeoOuterMap, uLeoOuterParams, lonRad, latRad);
+            vec4 midS = sampleMercatorAtlas(uLeoMidMap, uLeoMidParams, lonRad, latRad);
+            vec4 coreS = sampleMercatorAtlas(uLeoCoreMap, uLeoCoreParams, lonRad, latRad);
+
+            vec3 satCol = mix(dayCol, outerS.rgb, outerS.a);
+            satCol = mix(satCol, midS.rgb, midS.a);
+            satCol = mix(satCol, coreS.rgb, coreS.a);
+            satCoverage = clamp(max(outerS.a, max(midS.a, coreS.a)), 0.0, 1.0);
+
+            // Subtle photographic orbital contrast curve for linear VIIRS reflectance
+            vec3 graded = pow(max(satCol, vec3(0.0)), vec3(1.08)) * 1.06;
+            satCol = mix(satCol, graded, satCoverage);
+
+            dayCol = mix(dayCol, satCol, uLeoBlend);
+          }
+
+          // Macro bump attenuated over sharp real satellite imagery so photos stay crisp
           vec2 e = vec2(0.0008, 0.0);
           float hL = texture2D(uBumpMap, vUv - e.xy).r;
           float hR = texture2D(uBumpMap, vUv + e.xy).r;
@@ -1913,48 +2020,61 @@ function GlobeScene({
           vec3 upRef = abs(N.y) > 0.999 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
           vec3 tangent = normalize(cross(upRef, N));
           vec3 bitangent = normalize(cross(N, tangent));
-          vec3 bumpedN = normalize(N + tangent * (hL - hR) * 2.4 + bitangent * (hD - hU) * 2.4);
+          float bumpGain = 2.0 * (1.0 - satCoverage * uLeoBlend * 0.72);
+          vec3 bumpedN = normalize(N + tangent * (hL - hR) * bumpGain + bitangent * (hD - hU) * bumpGain);
 
           float ndl = dot(N, L);
           float ndlBump = max(dot(bumpedN, L), 0.0);
 
-          vec3 dayCol = texture2D(uDayMap, vUv).rgb;
-          vec3 nightLights = texture2D(uNightMap, vUv).rgb;
-          float isWater = texture2D(uWaterMap, vUv).r;
-
-          // Subtle Blinn-Phong solar specular glint across oceans
+          // Cloud-aware Blinn-Phong solar specular glint across clear oceans only
+          float cloudLuma = dot(dayCol, vec3(0.299, 0.587, 0.114));
+          float clearWater = isWater * mix(1.0, 1.0 - smoothstep(0.22, 0.48, cloudLuma), satCoverage * uLeoBlend);
           vec3 H = normalize(L + V);
-          float oceanSpec = pow(max(dot(N, H), 0.0), 42.0) * isWater * smoothstep(-0.05, 0.25, ndl) * 0.55;
+          float oceanSpec = pow(max(dot(N, H), 0.0), mix(42.0, 58.0, uLeoBlend)) * clearWater * smoothstep(-0.05, 0.25, ndl) * 0.52;
 
-          // Day side illumination — strictly dark beyond terminator (no ambient wash)
+          // Day side illumination — disable artificial oceanLift when real NASA VIIRS imagery is active
           float dayFactor = smoothstep(-0.05, 0.08, ndl);
+          float liftWeight = isWater * 0.65 * (1.0 - satCoverage * uLeoBlend);
           vec3 oceanLift = dayCol * vec3(1.12, 1.32, 1.58) + vec3(0.02, 0.06, 0.12);
-          vec3 albedo = mix(dayCol, oceanLift, isWater * 0.65);
-          vec3 litDay = albedo * (pow(max(ndlBump, 0.0), 0.92) * 1.22) + vec3(0.82, 0.92, 1.0) * oceanSpec;
+          vec3 albedo = mix(dayCol, oceanLift, liftWeight);
+          vec3 litDay = albedo * (pow(max(ndlBump, 0.0), 0.92) * 1.20) + vec3(0.86, 0.94, 1.0) * oceanSpec;
 
-          // Subtle warm copper atmospheric twilight scattering band along terminator
+          // Warm copper atmospheric twilight scattering band along terminator
           float twilight = exp(-pow((ndl + 0.01) * 10.5, 2.0)) * smoothstep(-0.06, 0.08, ndl);
-          litDay += vec3(0.95, 0.48, 0.22) * twilight * 0.22 * (0.4 + isWater * 0.6);
+          litDay += vec3(0.95, 0.48, 0.22) * twilight * 0.22 * (0.4 + clearWater * 0.6);
 
-          // Night side: truly black when uNightTerrain == 0 + crisp warm NASA city lights
+          // Night side: real NASA VIIRS Black Marble city lights in LEO
           vec3 nightBase = dayCol * vec3(0.055, 0.082, 0.135) * uNightTerrain;
           float cityMask = smoothstep(0.06, -0.14, ndl);
+          if (uLeoBlend > 0.01 && cityMask > 0.01) {
+            vec4 nightS = sampleMercatorAtlas(uLeoNightMap, uLeoNightParams, lonRad, latRad);
+            nightLights = mix(nightLights, nightS.rgb * 1.25, nightS.a * uLeoBlend);
+          }
           vec3 cityGlow = nightLights * vec3(1.18, 0.92, 0.62) * 1.35 * uCityLights * cityMask;
 
           vec3 finalCol = mix(nightBase + cityGlow, litDay, dayFactor);
 
           // Atmospheric Fresnel strictly gated to the sunlit hemisphere
-          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
+          float fresnel = pow(1.0 - mu, 3.6);
           float sunFresnelMask = smoothstep(-0.04, 0.3, ndl);
           vec3 atmosCol = vec3(0.45, 0.72, 1.0);
           finalCol = mix(finalCol, atmosCol, fresnel * 0.42 * sunFresnelMask);
+
+          // Physically-based Rayleigh aerial perspective toward the curved horizon in LEO
+          if (uLeoBlend > 0.01) {
+            float airMass = 1.0 / (mu + 0.11);
+            float horizonHaze = clamp(1.0 - exp(-(airMass - 0.9) * 0.16), 0.0, 0.82);
+            vec3 rayleighSky = mix(vec3(0.32, 0.62, 0.98), vec3(0.68, 0.86, 1.0), horizonHaze * 0.55);
+            rayleighSky = mix(rayleighSky, vec3(0.95, 0.62, 0.38), twilight * 0.45);
+            finalCol = mix(finalCol, rayleighSky * (0.28 + 0.85 * dayFactor), horizonHaze * 0.58 * sunFresnelMask * uLeoBlend);
+          }
 
           gl_FragColor = vec4(finalCol, 1.0);
         }
       `,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [leoTileStreamer]);
 
   useEffect(() => {
     earthShaderMat.uniforms.uSunDir.value.copy(earthSunDir).normalize();
@@ -2375,12 +2495,60 @@ function GlobeScene({
       }
     }
 
-    // Track camera distance to Earth center for smooth LEO atmospheric limb transition
+    // Track camera distance to Earth center for smooth LEO atmospheric limb & gaze-targeted satellite streaming
     const earthCamDist = tmpVecA
       .copy(sceneOriginRef.current)
       .add(camera.position)
       .distanceTo(liveEarthHelio);
     earthCenterDistRef.current = earthCamDist;
+    const leoBlend = 1.0 - THREE.MathUtils.smoothstep(earthCamDist, 1.12, 1.48);
+    earthShaderMat.uniforms.uLeoBlend.value = leoBlend;
+    if (leoBlend > 0.01) {
+      let gazeLat = issXf.state.lat;
+      let gazeLon = issXf.state.lon;
+      let gazeWorldNormal = tmpVecB.copy(tmpVecA).sub(liveEarthHelio).normalize();
+
+      // Ray-sphere intersection from camera gaze onto Earth surface (clamped <= 16° from nadir)
+      const originRel = tmpVecA.copy(sceneOriginRef.current).add(camera.position).sub(liveEarthHelio);
+      camera.getWorldDirection(tmpForward);
+      const b = originRel.dot(tmpForward);
+      const c = originRel.lengthSq() - GLOBE_RADIUS * GLOBE_RADIUS;
+      const disc = b * b - c;
+      if (disc >= 0) {
+        const t = -b - Math.sqrt(disc);
+        if (t > 0) {
+          const hitWorld = tmpVecC.copy(originRel).addScaledVector(tmpForward, t).normalize();
+          const nadirDir = gazeWorldNormal;
+          const maxAngRad = THREE.MathUtils.degToRad(16);
+          const dotVal = Math.max(-1, Math.min(1, nadirDir.dot(hitWorld)));
+          const ang = Math.acos(dotVal);
+          if (ang > maxAngRad && ang > 1e-4) {
+            const frac = maxAngRad / ang;
+            hitWorld.copy(nadirDir).lerp(hitWorld, frac).normalize();
+          }
+          gazeWorldNormal = hitWorld;
+          tmpIssInvQuat.copy(liveEarthQuat).invert();
+          hitWorld.applyQuaternion(tmpIssInvQuat);
+          const ll = vec3ToLatLon(hitWorld.x, hitWorld.y, hitWorld.z);
+          gazeLat = ll.lat;
+          gazeLon = ll.lon;
+          // Recompute world normal cleanly for sunDot check
+          gazeWorldNormal.applyQuaternion(liveEarthQuat);
+        }
+      }
+
+      const gazeSunDot = gazeWorldNormal.dot(liveEarthSunDirRef.current);
+      const nightVisible = gazeSunDot < 0.28 || issXf.sunlitFactor < 0.5;
+      leoTileStreamer.update({
+        nadirLat: issXf.state.lat,
+        nadirLon: issXf.state.lon,
+        gazeLat,
+        gazeLon,
+        active: true,
+        nightVisible,
+        simRate,
+      });
+    }
 
     // Dynamic near plane proportional to nearest surface distance for crisp 24-bit depth buffer
     const sunSurfaceDist = Math.max(
@@ -2703,13 +2871,14 @@ function GlobeScene({
             onPointerDown={handleGlobePointerDown}
             onClick={handleGlobeClick}
           >
-            <sphereGeometry args={[GLOBE_RADIUS, 160, 112]} />
+            <sphereGeometry args={[GLOBE_RADIUS, 256, 192]} />
           </mesh>
 
           <LiveEarthWeatherLayer
             sunDirRef={liveEarthSunDirRef}
             weatherTex={globalWeatherTex}
             visible={showWeatherLayer}
+            earthCenterDistRef={earthCenterDistRef}
           />
           <RayleighAtmosphereHalo
             sunDirRef={liveEarthSunDirRef}

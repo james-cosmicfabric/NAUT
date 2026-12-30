@@ -158,7 +158,9 @@ export function SpaceStationHUD({
               </span>
               <span>
                 {isEva
-                  ? 'Enter & Repressurize Airlock'
+                  ? compartmentLabel === 'QUEST CREW LOCK · VACUUM'
+                    ? 'Repressurize Airlock & Enter Cabin'
+                    : 'Enter & Repressurize Airlock'
                   : 'Cycle Airlock & Exit to Space (EVA Suit)'}
               </span>
             </div>
