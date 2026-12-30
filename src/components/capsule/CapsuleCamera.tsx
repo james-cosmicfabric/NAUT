@@ -177,53 +177,31 @@ export function CapsuleCamera({
     };
   }, []);
 
-  // Mouse drag 360° look, scroll FOV zoom, and double-click to walk forward
+  // Mouse drag 360° look, scroll FOV zoom, double-click to walk, plus full touch look / pinch FOV / double-tap walk
   useEffect(() => {
     const dom = gl.domElement;
     dom.style.cursor = 'grab';
 
-    const onPointerDown = (e: PointerEvent) => {
-      if (inputLockedRef.current) return;
-      if (e.button !== 0) return;
-      isDraggingRef.current = true;
-      lastPointerRef.current = { x: e.clientX, y: e.clientY };
-      dom.style.cursor = 'grabbing';
+    const touchState = {
+      active: false,
+      lx: 0,
+      ly: 0,
+      startX: 0,
+      startY: 0,
+      pinchDist: 0,
+      movedMax: 0,
+      hadMultiTouch: false,
+      lastTapTime: 0,
+      lastTapX: 0,
+      lastTapY: 0,
     };
 
-    const onPointerMove = (e: PointerEvent) => {
-      if (!isDraggingRef.current || inputLockedRef.current) return;
-      const dx = e.clientX - lastPointerRef.current.x;
-      const dy = e.clientY - lastPointerRef.current.y;
-      lastPointerRef.current = { x: e.clientX, y: e.clientY };
-
-      const sensitivity = 0.0042 * (currentFovRef.current / 56);
-      // Surface/walking look is inverted to feel natural: dragging right looks
-      // right and dragging up looks up. (Orbital camera is unaffected.)
-      targetYawRef.current -= dx * sensitivity;
-      targetPitchRef.current = THREE.MathUtils.clamp(
-        targetPitchRef.current - dy * sensitivity,
-        -0.72,
-        1.12
-      );
-    };
-
-    const onPointerUp = () => {
-      isDraggingRef.current = false;
-      dom.style.cursor = 'grab';
-    };
-
-    const onWheel = (e: WheelEvent) => {
-      if (inputLockedRef.current) return;
-      e.preventDefault();
-      targetFovRef.current = THREE.MathUtils.clamp(targetFovRef.current + e.deltaY * 0.025, 36, 70);
-    };
-
-    const onDoubleClick = (e: MouseEvent) => {
+    const walkTowardClientPoint = (clientX: number, clientY: number) => {
       if (inputLockedRef.current) return;
       const rect = dom.getBoundingClientRect();
       const ndc = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
       );
       const groundY = currentPosRef.current.y - eyeHeightRef.current;
       groundPlaneRef.current.set(new THREE.Vector3(0, 1, 0), -groundY);
@@ -248,18 +226,159 @@ export function CapsuleCamera({
       }
     };
 
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      if (inputLockedRef.current) return;
+      if (e.button !== 0) return;
+      isDraggingRef.current = true;
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+      dom.style.cursor = 'grabbing';
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      if (!isDraggingRef.current || inputLockedRef.current) return;
+      const dx = e.clientX - lastPointerRef.current.x;
+      const dy = e.clientY - lastPointerRef.current.y;
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+
+      const sensitivity = 0.0042 * (currentFovRef.current / 56);
+      // Surface/walking look is inverted to feel natural: dragging right looks
+      // right and dragging up looks up. (Orbital camera is unaffected.)
+      targetYawRef.current -= dx * sensitivity;
+      targetPitchRef.current = THREE.MathUtils.clamp(
+        targetPitchRef.current - dy * sensitivity,
+        -0.72,
+        1.12
+      );
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      isDraggingRef.current = false;
+      dom.style.cursor = 'grab';
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (inputLockedRef.current) return;
+      e.preventDefault();
+      targetFovRef.current = THREE.MathUtils.clamp(targetFovRef.current + e.deltaY * 0.025, 36, 70);
+    };
+
+    const onDoubleClick = (e: MouseEvent) => {
+      walkTowardClientPoint(e.clientX, e.clientY);
+    };
+
+    const distOf = (a: Touch, b: Touch) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (inputLockedRef.current) return;
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        touchState.active = true;
+        touchState.lx = t.clientX;
+        touchState.ly = t.clientY;
+        touchState.startX = t.clientX;
+        touchState.startY = t.clientY;
+        touchState.movedMax = 0;
+        touchState.hadMultiTouch = false;
+        touchState.pinchDist = 0;
+        isDraggingRef.current = true;
+      } else if (e.touches.length >= 2) {
+        touchState.active = true;
+        touchState.hadMultiTouch = true;
+        touchState.pinchDist = distOf(e.touches[0], e.touches[1]);
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (inputLockedRef.current) return;
+      e.preventDefault();
+      if (e.touches.length === 1 && touchState.active) {
+        const t = e.touches[0];
+        const dx = t.clientX - touchState.lx;
+        const dy = t.clientY - touchState.ly;
+        touchState.lx = t.clientX;
+        touchState.ly = t.clientY;
+        const total = Math.hypot(t.clientX - touchState.startX, t.clientY - touchState.startY);
+        if (total > touchState.movedMax) touchState.movedMax = total;
+
+        const sensitivity = 0.0044 * (currentFovRef.current / 56);
+        targetYawRef.current -= dx * sensitivity;
+        targetPitchRef.current = THREE.MathUtils.clamp(
+          targetPitchRef.current - dy * sensitivity,
+          -0.72,
+          1.12
+        );
+      } else if (e.touches.length >= 2) {
+        touchState.hadMultiTouch = true;
+        const d = distOf(e.touches[0], e.touches[1]);
+        if (touchState.pinchDist > 8 && d > 8) {
+          const delta = (touchState.pinchDist - d) * 0.11;
+          targetFovRef.current = THREE.MathUtils.clamp(targetFovRef.current + delta, 36, 70);
+        }
+        touchState.pinchDist = d;
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        touchState.lx = e.touches[0].clientX;
+        touchState.ly = e.touches[0].clientY;
+        touchState.pinchDist = 0;
+        return;
+      }
+      if (e.touches.length === 0) {
+        if (touchState.active && !touchState.hadMultiTouch && touchState.movedMax < 12) {
+          const now = performance.now();
+          const dt = now - touchState.lastTapTime;
+          const dd = Math.hypot(
+            touchState.startX - touchState.lastTapX,
+            touchState.startY - touchState.lastTapY
+          );
+          if (dt > 0 && dt < 320 && dd < 30) {
+            walkTowardClientPoint(touchState.startX, touchState.startY);
+            touchState.lastTapTime = 0;
+          } else {
+            touchState.lastTapTime = now;
+            touchState.lastTapX = touchState.startX;
+            touchState.lastTapY = touchState.startY;
+          }
+        }
+        touchState.active = false;
+        touchState.pinchDist = 0;
+        isDraggingRef.current = false;
+      }
+    };
+
+    const onTouchCancel = () => {
+      touchState.active = false;
+      touchState.pinchDist = 0;
+      isDraggingRef.current = false;
+    };
+
     dom.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     dom.addEventListener('wheel', onWheel, { passive: false });
     dom.addEventListener('dblclick', onDoubleClick);
+    dom.addEventListener('touchstart', onTouchStart, { passive: true });
+    dom.addEventListener('touchmove', onTouchMove, { passive: false });
+    dom.addEventListener('touchend', onTouchEnd, { passive: true });
+    dom.addEventListener('touchcancel', onTouchCancel, { passive: true });
 
     return () => {
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       dom.removeEventListener('wheel', onWheel);
       dom.removeEventListener('dblclick', onDoubleClick);
+      dom.removeEventListener('touchstart', onTouchStart);
+      dom.removeEventListener('touchmove', onTouchMove);
+      dom.removeEventListener('touchend', onTouchEnd);
+      dom.removeEventListener('touchcancel', onTouchCancel);
       dom.style.cursor = 'auto';
     };
   }, [gl, camera, walkTargetRef]);

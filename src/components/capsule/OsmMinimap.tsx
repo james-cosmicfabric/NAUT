@@ -1,5 +1,5 @@
 import { MouseEvent, MutableRefObject, useEffect, useRef, useState } from 'react';
-import { Home, Maximize2, Minimize2 } from 'lucide-react';
+import { Home, Map as MapIcon, Maximize2, Minimize2, X } from 'lucide-react';
 import {
   CameraTelemetry,
   OsmSceneData,
@@ -67,6 +67,7 @@ export function OsmMinimap({
   hideIdentity = false,
 }: OsmMinimapProps) {
   const [expanded, setExpanded] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streetLabelRef = useRef<HTMLSpanElement>(null);
   const distLabelRef = useRef<HTMLSpanElement>(null);
@@ -380,55 +381,84 @@ export function OsmMinimap({
   };
 
   return (
-    <div className="pointer-events-auto naut-glass rounded-xl p-1.5 flex flex-col gap-1 shadow-2xl">
-      <div className="relative rounded-lg overflow-hidden border border-[#f2ede2]/10">
-        <canvas
-          ref={canvasRef}
-          onClick={handleCanvasClick}
-          title="Click anywhere on map to walk there"
-          style={{ width: `${mapSize}px`, height: `${mapSize}px` }}
-          className="block cursor-crosshair"
-        />
-        <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onResetToShelter}
-            title="Return to shelter viewpoint"
-            className="rounded bg-[#0c1218]/75 hover:bg-[#192631] border border-[#f2ede2]/15 p-1 text-[#d8d3c8] hover:text-[#f4f1ea] transition-colors"
+    <>
+      {/* Mobile collapsed toggle button (<768px) so the minimap doesn't cover the 3D scene */}
+      {!mobileOpen && (
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-label="Open minimap"
+          className="md:hidden naut-touch-btn pointer-events-auto naut-glass-subtle rounded-full w-11 h-11 grid place-items-center text-[#e8e3d9] active:scale-95 transition-transform"
+        >
+          <MapIcon className="w-4 h-4 text-[#8dc2b5]" />
+        </button>
+      )}
+
+      <div
+        className={`${
+          mobileOpen ? 'flex' : 'hidden md:flex'
+        } pointer-events-auto naut-glass rounded-xl p-1.5 flex-col gap-1 shadow-2xl max-md:fixed max-md:right-3 max-md:top-[calc(env(safe-area-inset-top)+4rem)] max-md:z-30`}
+      >
+        <div className="relative rounded-lg overflow-hidden border border-[#f2ede2]/10">
+          <canvas
+            ref={canvasRef}
+            onClick={handleCanvasClick}
+            title="Click anywhere on map to walk there"
+            style={{ width: `${mapSize}px`, height: `${mapSize}px` }}
+            className="block cursor-crosshair"
+          />
+          <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onResetToShelter}
+              title="Return to shelter viewpoint"
+              aria-label="Return to shelter viewpoint"
+              className="naut-touch-btn inline-flex items-center justify-center rounded bg-[#0c1218]/80 hover:bg-[#192631] border border-[#f2ede2]/15 p-1 text-[#d8d3c8] hover:text-[#f4f1ea] transition-colors"
+            >
+              <Home className="w-3.5 h-3.5 md:w-2.5 md:h-2.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              title={expanded ? 'Collapse minimap' : 'Expand minimap'}
+              aria-label={expanded ? 'Collapse minimap' : 'Expand minimap'}
+              className="hidden md:inline-flex items-center justify-center rounded bg-[#0c1218]/75 hover:bg-[#192631] border border-[#f2ede2]/15 p-1 text-[#d8d3c8] hover:text-[#f4f1ea] transition-colors"
+            >
+              {expanded ? <Minimize2 className="w-2.5 h-2.5" /> : <Maximize2 className="w-2.5 h-2.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              title="Close minimap"
+              aria-label="Close minimap"
+              className="md:hidden naut-touch-btn inline-flex items-center justify-center rounded bg-[#0c1218]/80 border border-[#f2ede2]/15 p-1 text-[#d8d3c8]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="px-1.5 flex items-center justify-between gap-2 font-mono text-[8.5px] text-[#b9b4aa] tabular-nums" style={{ maxWidth: `${mapSize}px` }}>
+          <span ref={streetLabelRef} className="truncate text-[#e6e1d7]">
+            {place.identity.shortName}
+          </span>
+          <span className="shrink-0 flex items-center gap-1">
+            <span ref={distLabelRef} className="text-[#8dc2b5]">0m</span>
+          </span>
+        </div>
+        <div className="px-1.5 pb-0.5 flex items-center justify-end font-mono text-[7px] text-[#b9b4aa]/65" style={{ maxWidth: `${mapSize}px` }}>
+          <a
+            href="https://www.openstreetmap.org/copyright"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-[#a9d5cb] underline underline-offset-2 transition-colors truncate"
+            title="OpenStreetMap contributors (ODbL) — supplies footprints and road vectors only"
           >
-            <Home className="w-2.5 h-2.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            title={expanded ? 'Collapse minimap' : 'Expand minimap'}
-            className="rounded bg-[#0c1218]/75 hover:bg-[#192631] border border-[#f2ede2]/15 p-1 text-[#d8d3c8] hover:text-[#f4f1ea] transition-colors"
-          >
-            {expanded ? <Minimize2 className="w-2.5 h-2.5" /> : <Maximize2 className="w-2.5 h-2.5" />}
-          </button>
+            © OpenStreetMap contributors
+          </a>
         </div>
       </div>
-
-      <div className="px-1.5 flex items-center justify-between gap-2 font-mono text-[8.5px] text-[#b9b4aa] tabular-nums" style={{ maxWidth: `${mapSize}px` }}>
-        <span ref={streetLabelRef} className="truncate text-[#e6e1d7]">
-          {place.identity.shortName}
-        </span>
-        <span className="shrink-0 flex items-center gap-1">
-          <span ref={distLabelRef} className="text-[#8dc2b5]">0m</span>
-        </span>
-      </div>
-      <div className="px-1.5 pb-0.5 flex items-center justify-end font-mono text-[7px] text-[#b9b4aa]/65" style={{ maxWidth: `${mapSize}px` }}>
-        <a
-          href="https://www.openstreetmap.org/copyright"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="hover:text-[#a9d5cb] underline underline-offset-2 transition-colors truncate"
-          title="OpenStreetMap contributors (ODbL) — supplies footprints and road vectors only"
-        >
-          © OpenStreetMap contributors
-        </a>
-      </div>
-    </div>
+    </>
   );
 }
 

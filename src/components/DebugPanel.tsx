@@ -50,7 +50,7 @@ function ToggleRow({ label, value, onChange }: ToggleRowProps) {
     <button
       type="button"
       onClick={() => onChange(!value)}
-      className="w-full flex items-center justify-between py-1 text-left"
+      className="naut-touch-row w-full flex items-center justify-between py-1 text-left"
     >
       <span className="text-[10px] tracking-[0.1em] uppercase text-[#b9b4aa]/90">{label}</span>
       <span
@@ -105,32 +105,33 @@ export function DebugPanel() {
     update({ [key]: value } as Partial<DebugSettings>);
 
   return (
-    <div className="absolute left-4 top-1/2 -translate-y-1/2 z-40 flex flex-col items-start gap-2">
+    <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-3 md:absolute md:left-4 md:top-1/2 md:-translate-y-1/2 md:right-auto z-40 flex flex-col items-end md:items-start gap-2">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
+        aria-label="Toggle debug menu"
         title="Toggle debug menu ( ` )"
-        className={`naut-glass-subtle rounded-full px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-mono tracking-[0.16em] uppercase transition-colors ${
+        className={`naut-touch-btn naut-glass-subtle rounded-full px-2.5 py-1.5 max-md:w-11 max-md:h-11 max-md:p-0 max-md:justify-center flex items-center gap-1.5 text-[10px] font-mono tracking-[0.16em] uppercase transition-colors ${
           open ? 'text-[#f4f1ea] border-[#8dc2b5]/50' : 'text-[#b9b4aa]/75'
         }`}
       >
-        <SlidersHorizontal className="w-3 h-3 text-[#8dc2b5]" />
-        <span>DBG</span>
+        <SlidersHorizontal className="w-4 h-4 md:w-3 md:h-3 text-[#8dc2b5]" />
+        <span className="hidden md:inline">DBG</span>
       </button>
 
       {open && (
-        <div className="naut-glass rounded-xl p-3 w-[248px] max-h-[calc(100vh-12rem)] overflow-y-auto naut-no-scrollbar animate-naut-fade">
+        <div className="naut-glass rounded-2xl md:rounded-xl p-3.5 md:p-3 w-[248px] max-md:fixed max-md:inset-x-3 max-md:bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] max-md:w-auto max-md:max-h-[60dvh] md:max-h-[calc(100vh-12rem)] overflow-y-auto naut-no-scrollbar animate-naut-fade">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[9.5px] font-mono tracking-[0.2em] text-[#f4f1ea] uppercase">
-              Debug · 1.3
+              Debug · 1.4
             </span>
             <button
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Close debug menu"
-              className="text-[#b9b4aa]/70 hover:text-[#f4f1ea] transition-colors p-0.5"
+              className="naut-touch-btn inline-flex items-center justify-center rounded-lg text-[#b9b4aa]/70 hover:text-[#f4f1ea] transition-colors p-0.5"
             >
-              <X className="w-3 h-3" />
+              <X className="w-4 h-4 md:w-3 md:h-3" />
             </button>
           </div>
 
@@ -276,7 +277,7 @@ export function DebugPanel() {
           <button
             type="button"
             onClick={resetDebugSettings}
-            className="mt-2.5 w-full rounded-lg border border-[#f2ede2]/12 py-1.5 text-[10px] font-mono tracking-[0.16em] uppercase text-[#b9b4aa]/85 hover:text-[#f4f1ea] hover:border-[#f2ede2]/30 transition-colors"
+            className="naut-touch-row mt-2.5 w-full rounded-lg border border-[#f2ede2]/12 py-1.5 text-[10px] font-mono tracking-[0.16em] uppercase text-[#b9b4aa]/85 hover:text-[#f4f1ea] hover:border-[#f2ede2]/30 transition-colors"
           >
             Reset defaults
           </button>

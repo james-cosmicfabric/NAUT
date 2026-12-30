@@ -552,7 +552,8 @@ export function PlaceCapsuleView({
         onCreated={({ gl }) => {
           webglCanvasRef.current = gl.domElement;
         }}
-        className="w-full h-full"
+        style={{ touchAction: 'none' }}
+        className="w-full h-full naut-canvas-touch"
       >
         <CapsuleCamera
           place={place}

@@ -40,6 +40,7 @@ export function SolarMinimap({
   audioEnabled,
   onToggleAudio,
   onSelectPlanet,
+  inMobileDrawer = false,
 }: {
   date: Date;
   activePlanet: PlanetId;
@@ -51,10 +52,11 @@ export function SolarMinimap({
   audioEnabled: boolean;
   onToggleAudio: () => void;
   onSelectPlanet?: (id: PlanetId) => void;
+  inMobileDrawer?: boolean;
 }) {
   // Starts expanded by default (matching user's preferred "bigger" display, sized to keep Ephemeris unclipped at 735px height)
   const [expanded, setExpanded] = useState(true);
-  const mapSize = expanded ? 196 : 144;
+  const mapSize = inMobileDrawer ? 220 : expanded ? 196 : 144;
   const center = mapSize / 2;
   const scale = (center - 14) / 50;
   const maxPlayerRim = center - 10;
@@ -164,9 +166,11 @@ export function SolarMinimap({
 
   return (
     <section
-      className={`naut-glass rounded-xl p-2 transition-[width] duration-300 ${
-        expanded ? 'w-[256px]' : 'w-[196px]'
-      }`}
+      className={`${
+        inMobileDrawer
+          ? 'w-full max-w-[290px] mx-auto bg-white/[0.02] border border-[#f2ede2]/10'
+          : `naut-glass ${expanded ? 'w-[256px]' : 'w-[196px]'}`
+      } rounded-xl p-2 transition-[width] duration-300`}
       aria-label="Current solar system positions"
     >
       <header
@@ -176,19 +180,21 @@ export function SolarMinimap({
         <span className="whitespace-nowrap truncate">
           ECLIPJ2000 · {isLive ? 'LIVE' : 'TIME-LAPSE'}
         </span>
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setExpanded((value) => !value);
-            }}
-            aria-label={expanded ? 'Shrink solar map' : 'Expand solar map'}
-            className="ml-0.5 rounded p-0.5 hover:bg-white/10 text-[#b9b4aa]/75"
-          >
-            {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-          </button>
-        </div>
+        {!inMobileDrawer && (
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setExpanded((value) => !value);
+              }}
+              aria-label={expanded ? 'Shrink solar map' : 'Expand solar map'}
+              className="naut-touch-btn inline-flex items-center justify-center ml-0.5 rounded p-0.5 hover:bg-white/10 text-[#b9b4aa]/75"
+            >
+              {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+            </button>
+          </div>
+        )}
       </header>
 
       <svg
@@ -248,7 +254,7 @@ export function SolarMinimap({
                   pointerEvents="none"
                 />
               )}
-              {onSelectPlanet && <circle cx={x} cy={y} r="7.5" fill="transparent" />}
+              {onSelectPlanet && <circle cx={x} cy={y} r={inMobileDrawer ? 12 : 7.5} fill="transparent" />}
               <circle
                 cx={x}
                 cy={y}
@@ -388,7 +394,7 @@ export function SolarMinimap({
           aria-label={audioEnabled ? 'Mute solar scene sound' : 'Enable solar scene sound'}
           aria-pressed={audioEnabled}
           title={audioEnabled ? 'Mute sound' : 'Enable sound'}
-          className="shrink-0 rounded-full w-7 h-7 grid place-items-center text-[#f4f1ea] hover:bg-white/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#8dc2b5]"
+          className="naut-touch-btn shrink-0 rounded-full w-7 h-7 max-md:w-11 max-md:h-11 grid place-items-center text-[#f4f1ea] hover:bg-white/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#8dc2b5]"
         >
           {audioEnabled ? (
             <Volume2 className="w-3.5 h-3.5 text-[#8dc2b5]" />

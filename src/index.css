@@ -8,11 +8,15 @@
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     background-color: #070b10;
     color: #f4f1ea;
     overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
   }
 }
 
@@ -100,4 +104,79 @@
 .animate-naut-saturn {
   animation: nautSaturnDrift 22s ease-in-out infinite;
   transform-origin: center center;
+}
+
+/* Mobile-friendly touch canvas guard */
+.naut-canvas-touch {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@keyframes nautSheetUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-naut-sheet {
+  animation: nautSheetUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Responsive mobile layout & 44x44px touch targets (320px–767px) */
+@media (max-width: 767px) {
+  .naut-touch-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .naut-touch-row {
+    min-height: 44px;
+  }
+
+  .naut-safe-top {
+    padding-top: max(0.75rem, env(safe-area-inset-top));
+  }
+
+  .naut-safe-bottom {
+    padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+  }
+
+  .naut-mobile-drawer {
+    max-height: 58dvh;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 9999px;
+    background: #8dc2b5;
+    border: 2px solid rgba(244, 241, 234, 0.9);
+    cursor: pointer;
+  }
+
+  input[type='range']::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+    border-radius: 9999px;
+    background: #8dc2b5;
+    border: 2px solid rgba(244, 241, 234, 0.9);
+    cursor: pointer;
+  }
+}
+
+@media (pointer: coarse) {
+  .naut-touch-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

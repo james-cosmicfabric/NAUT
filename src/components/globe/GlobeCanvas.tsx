@@ -742,7 +742,15 @@ function GlobePin({
           onClick(place);
         }}
       >
-        <sphereGeometry args={[0.06, 12, 12]} />
+        <sphereGeometry
+          args={[
+            typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+              ? 0.088
+              : 0.06,
+            12,
+            12,
+          ]}
+        />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
 
@@ -1221,7 +1229,14 @@ function GlobeScene({
   const earthRotatingGroupRef = useRef<THREE.Group>(null);
   const sunGroupRef = useRef<THREE.Group | null>(null);
   const planetGroupRefs = useRef<Partial<Record<PlanetId, THREE.Group | null>>>({});
-  const downPosRef = useRef<{ x: number; y: number } | null>(null);
+  const downPosRef = useRef<{ x: number; y: number; isTouch?: boolean } | null>(null);
+  const touchStateRef = useRef<{
+    active: boolean;
+    lx: number;
+    ly: number;
+    pinchDist: number;
+    hadMultiTouch: boolean;
+  }>({ active: false, lx: 0, ly: 0, pinchDist: 0, hadMultiTouch: false });
   const isDraggingRef = useRef(false);
   const lastUserInteractionRef = useRef<number>(0);
   const transitionStartRef = useRef<number | null>(null);
@@ -1778,15 +1793,19 @@ function GlobeScene({
   }, [isActive, transitionTargetId]);
 
   // Direct pointer free-look (cruise), yaw/pitch steering (free), and 360° astronaut look (station)
+  // Mouse/pen uses Pointer Events; touch uses dedicated touchstart/touchmove/touchend/touchcancel
+  // so mobile never double-fires deltas and always gets smooth pinch-zoom / scroll-guard.
   useEffect(() => {
     const dom = gl.domElement;
     const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
       if (navModeRef.current === 'orbit' || e.button !== 0) return;
       customDragRef.current = { active: true, lx: e.clientX, ly: e.clientY };
       isDraggingRef.current = true;
       dom.style.cursor = 'grabbing';
     };
     const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
       if (!customDragRef.current.active || navModeRef.current === 'orbit') return;
       const dx = e.clientX - customDragRef.current.lx;
       const dy = e.clientY - customDragRef.current.ly;
@@ -1814,7 +1833,8 @@ function GlobeScene({
         );
       }
     };
-    const onPointerUp = () => {
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
       if (!customDragRef.current.active) return;
       customDragRef.current.active = false;
       isDraggingRef.current = false;
@@ -1839,15 +1859,122 @@ function GlobeScene({
       }
     };
 
+    const touchDist = (a: Touch, b: Touch) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+    const onTouchStart = (e: TouchEvent) => {
+      lastUserInteractionRef.current = performance.now();
+      const ts = touchStateRef.current;
+      if (e.touches.length === 1) {
+        ts.hadMultiTouch = false;
+        ts.pinchDist = 0;
+        if (navModeRef.current !== 'orbit' && navModeRef.current !== 'overview') {
+          ts.active = true;
+          ts.lx = e.touches[0].clientX;
+          ts.ly = e.touches[0].clientY;
+          customDragRef.current = { active: true, lx: ts.lx, ly: ts.ly };
+          isDraggingRef.current = true;
+        }
+      } else if (e.touches.length >= 2) {
+        ts.hadMultiTouch = true;
+        ts.pinchDist = touchDist(e.touches[0], e.touches[1]);
+        if (navModeRef.current !== 'orbit' && navModeRef.current !== 'overview') {
+          ts.active = true;
+          isDraggingRef.current = true;
+        }
+      }
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      // Prevent iOS Safari / Android Chrome page scroll, pull-to-refresh, or page zoom over the 3D canvas
+      e.preventDefault();
+      const ts = touchStateRef.current;
+      if (e.touches.length >= 2) {
+        ts.hadMultiTouch = true;
+      }
+      // In orbit/overview modes, let OrbitControls handle rotation & pinch dolly cleanly
+      if (navModeRef.current === 'orbit' || navModeRef.current === 'overview') return;
+
+      if (e.touches.length === 1 && ts.active) {
+        const t = e.touches[0];
+        const dx = t.clientX - ts.lx;
+        const dy = t.clientY - ts.ly;
+        ts.lx = t.clientX;
+        ts.ly = t.clientY;
+        customDragRef.current.lx = t.clientX;
+        customDragRef.current.ly = t.clientY;
+
+        if (navModeRef.current === 'cruise') {
+          freeLookYawRef.current = THREE.MathUtils.clamp(freeLookYawRef.current - dx * 0.0045, -2.6, 2.6);
+          freeLookPitchRef.current = THREE.MathUtils.clamp(freeLookPitchRef.current - dy * 0.0045, -1.25, 1.25);
+        } else if (navModeRef.current === 'free') {
+          freeFlightRef.current.yaw -= dx * 0.004;
+          freeFlightRef.current.pitch = THREE.MathUtils.clamp(
+            freeFlightRef.current.pitch - dy * 0.004,
+            -1.42,
+            1.42
+          );
+        } else if (navModeRef.current === 'station') {
+          const sens = 0.004 * (issFovRef.current / 62);
+          issYawRef.current -= dx * sens;
+          issPitchRef.current = THREE.MathUtils.clamp(
+            issPitchRef.current - dy * sens,
+            -1.555,
+            1.555
+          );
+        }
+      } else if (e.touches.length >= 2) {
+        const dist = touchDist(e.touches[0], e.touches[1]);
+        if (ts.pinchDist > 8 && dist > 8) {
+          const scale = dist / ts.pinchDist;
+          if (navModeRef.current === 'station') {
+            issFovRef.current = THREE.MathUtils.clamp(issFovRef.current / scale, 30, 75);
+          } else if (navModeRef.current === 'cruise') {
+            cruiseThrottleRef.current = THREE.MathUtils.clamp(cruiseThrottleRef.current * scale, 0.35, 3.5);
+          } else if (navModeRef.current === 'free') {
+            freeFlightRef.current.speedTrim = THREE.MathUtils.clamp(
+              freeFlightRef.current.speedTrim * scale,
+              0.2,
+              4.0
+            );
+          }
+        }
+        ts.pinchDist = dist;
+      }
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      const ts = touchStateRef.current;
+      if (e.touches.length === 1) {
+        // Seamlessly re-anchor single-finger look after lifting one finger from a pinch
+        ts.lx = e.touches[0].clientX;
+        ts.ly = e.touches[0].clientY;
+        customDragRef.current.lx = ts.lx;
+        customDragRef.current.ly = ts.ly;
+        ts.pinchDist = 0;
+      } else if (e.touches.length === 0) {
+        ts.active = false;
+        ts.pinchDist = 0;
+        customDragRef.current.active = false;
+        isDraggingRef.current = false;
+      }
+    };
+
     dom.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     dom.addEventListener('wheel', onWheel, { passive: false });
+    dom.addEventListener('touchstart', onTouchStart, { passive: true });
+    dom.addEventListener('touchmove', onTouchMove, { passive: false });
+    dom.addEventListener('touchend', onTouchEnd, { passive: true });
+    dom.addEventListener('touchcancel', onTouchEnd, { passive: true });
     return () => {
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       dom.removeEventListener('wheel', onWheel);
+      dom.removeEventListener('touchstart', onTouchStart);
+      dom.removeEventListener('touchmove', onTouchMove);
+      dom.removeEventListener('touchend', onTouchEnd);
+      dom.removeEventListener('touchcancel', onTouchEnd);
     };
   }, [gl]);
 
@@ -2811,16 +2938,18 @@ function GlobeScene({
   });
 
   const handleGlobePointerDown = (e: ThreeEvent<PointerEvent>) => {
-    downPosRef.current = { x: e.clientX, y: e.clientY };
+    downPosRef.current = { x: e.clientX, y: e.clientY, isTouch: e.pointerType === 'touch' };
     lastUserInteractionRef.current = performance.now();
   };
 
   const handleGlobeClick = (e: ThreeEvent<MouseEvent>) => {
     if (transitionTargetId || activePlanet !== 'EARTH') return;
+    if (touchStateRef.current.hadMultiTouch) return;
     const down = downPosRef.current;
     if (!down) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-    if (moved >= 5) return;
+    const threshold = down.isTouch ? 12 : 5;
+    if (moved >= threshold) return;
 
     e.stopPropagation();
     const localPt = globeMeshRef.current
@@ -2958,10 +3087,15 @@ function GlobeScene({
       <OrbitControls
         ref={controlsRef}
         enablePan={false}
+        enableZoom
         enableDamping
         dampingFactor={0.07}
         rotateSpeed={0.52}
         zoomSpeed={0.68}
+        touches={{
+          ONE: THREE.TOUCH.ROTATE,
+          TWO: THREE.TOUCH.DOLLY_ROTATE,
+        }}
         minDistance={
           navMode === 'overview'
             ? SCENE_UNITS_PER_AU * 0.25
@@ -3000,7 +3134,8 @@ export function GlobeCanvas(props: GlobeCanvasProps) {
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: 1.08,
       }}
-      className="w-full h-full"
+      style={{ touchAction: 'none' }}
+      className="w-full h-full naut-canvas-touch"
     >
       <GlobeScene {...props} />
     </Canvas>

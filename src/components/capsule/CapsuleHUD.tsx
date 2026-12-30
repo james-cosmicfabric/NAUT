@@ -297,6 +297,7 @@ export function CapsuleHUD({
 }: CapsuleHUDProps) {
   const [dossierOpen, setDossierOpen] = useState(false);
   const [labOpen, setLabOpen] = useState(false);
+  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
 
   const activeVp = place.viewpoints[activeViewpointIdx];
   const isAmberAlert =
@@ -343,31 +344,31 @@ export function CapsuleHUD({
   }
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-7 select-none">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-5 naut-safe-top naut-safe-bottom md:p-7 select-none">
       {/* Top Row: Back + Place Header | Optical Compass | Preview Override */}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-4">
-        <div className="pointer-events-auto flex flex-col items-start gap-2.5 animate-naut-fade">
+      <div className="flex items-start justify-between gap-2 md:grid md:grid-cols-[1fr_auto_1fr] md:gap-4">
+        <div className="pointer-events-auto flex flex-col items-start gap-2 md:gap-2.5 animate-naut-fade min-w-0">
           <button
             type="button"
             onClick={onBackToAtlas}
-            className="naut-glass-subtle hover:border-[#f2ede2]/30 transition-all rounded-full pl-2.5 pr-3.5 py-1.5 flex items-center gap-1.5 text-[11.5px] font-mono tracking-[0.08em] text-[#e8e3d9]"
+            className="naut-touch-btn naut-glass-subtle hover:border-[#f2ede2]/30 transition-all rounded-full pl-2.5 pr-3.5 py-1.5 inline-flex items-center gap-1.5 text-[11.5px] font-mono tracking-[0.08em] text-[#e8e3d9]"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-[#8dc2b5]" />
             <span>Atlas</span>
           </button>
 
-          <div className="naut-glass-subtle rounded-xl px-4 py-2.5">
-            <div className="flex items-baseline gap-2.5 flex-wrap">
-              <h1 className="text-[19px] sm:text-[22px] font-medium tracking-tight text-[#f4f1ea] leading-none">
+          <div className="naut-glass-subtle rounded-xl px-3 py-2 md:px-4 md:py-2.5 max-w-[235px] sm:max-w-none">
+            <div className="flex items-baseline gap-2 md:gap-2.5 flex-wrap">
+              <h1 className="text-[16px] sm:text-[19px] md:text-[22px] font-medium tracking-tight text-[#f4f1ea] leading-none">
                 {hideIdentity ? 'Unidentified Location' : place.identity.name}
               </h1>
-              <span className="text-[12px] font-serif italic text-[#ccc7bc]">
+              <span className="hidden sm:inline text-[12px] font-serif italic text-[#ccc7bc]">
                 {hideIdentity ? 'Detective Field Case' : place.identity.region}
               </span>
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[10px] text-[#b9b4aa] tabular-nums">
-              <span>{hideIdentity ? '??.????°?, ???.????°?' : formatCoordinates(place.identity.lat, place.identity.lon)}</span>
-              <span className="opacity-35">·</span>
+            <div className="mt-1 md:mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[9.5px] md:text-[10px] text-[#b9b4aa] tabular-nums">
+              <span className="hidden sm:inline">{hideIdentity ? '??.????°?, ???.????°?' : formatCoordinates(place.identity.lat, place.identity.lon)}</span>
+              <span className="hidden sm:inline opacity-35">·</span>
               <span>{hideIdentity ? '??? m' : `${place.identity.elevationM} m`}</span>
               <span className="opacity-35">·</span>
               <span className="text-[#f4f1ea]">{weather.localTimeFormatted} local</span>
@@ -384,8 +385,8 @@ export function CapsuleHUD({
           calibratedIds={calibratedIds}
         />
 
-        {/* Right Column: Preview Override Pill + Interactive OSM Minimap */}
-        <div className="flex flex-col items-end gap-2">
+        {/* Right Column: Preview Override Pill + Interactive OSM Minimap (clears mobile DBG button) */}
+        <div className="flex flex-col items-end gap-2 pr-14 md:pr-0 shrink-0">
           {weather.isOverride && (
             <div className="pointer-events-auto animate-naut-fade naut-glass border-[#d9a45b]/50 rounded-full px-3.5 py-1.5 flex items-center gap-2 text-[10.5px] font-mono text-[#f2cb8e] whitespace-nowrap">
               <FlaskConical className="w-3.5 h-3.5 shrink-0" />
@@ -417,14 +418,15 @@ export function CapsuleHUD({
       {/* Subtle transient navigation hint */}
       {showLookHint && !desktopMode && (
         <div className="pointer-events-none self-center mb-auto mt-5 animate-naut-fade">
-          <div className="naut-glass-subtle rounded-full px-3.5 py-1 text-[10px] font-mono tracking-[0.14em] text-[#ebe6dc]/85 uppercase">
-            WASD / Arrows to walk · Drag to look · Click minimap
+          <div className="naut-glass-subtle rounded-full px-3.5 py-1 text-[9.5px] md:text-[10px] font-mono tracking-[0.12em] md:tracking-[0.14em] text-[#ebe6dc]/85 uppercase text-center">
+            <span className="hidden md:inline">WASD / Arrows to walk · Drag to look · Click minimap</span>
+            <span className="md:hidden">Drag to look · Pinch zoom · Double-tap to walk</span>
           </div>
         </div>
       )}
 
       {/* Bottom Row: Provenance Dock & Precision Control Cluster */}
-      <div className="flex flex-col-reverse md:flex-row md:items-end justify-between gap-4">
+      <div className="flex flex-col-reverse md:flex-row md:items-end justify-between gap-2 md:gap-4">
         <div className="pointer-events-auto w-full md:max-w-[490px] flex flex-col gap-2 animate-naut-fade">
           {dossierOpen && (
             <div className="naut-glass rounded-xl p-4 text-[11.5px] leading-relaxed text-[#dbd6cc] animate-naut-fade space-y-2.5 max-h-[58vh] overflow-y-auto naut-no-scrollbar">
@@ -519,15 +521,27 @@ export function CapsuleHUD({
             </div>
           )}
 
-          {/* Compact Telemetry & Provenance Strip */}
-          <div className="naut-glass rounded-xl px-4 py-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-[13.5px] font-medium text-[#f4f1ea]">
-                  {weather.honestConditionHeadline}
+          {/* Compact Telemetry & Provenance Strip (collapsible on mobile <768px) */}
+          <div className="naut-glass rounded-xl px-3 py-2 md:px-4 md:py-3">
+            <div className="flex items-center md:items-start justify-between gap-2 md:gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileDetailsOpen((v) => !v)}
+                className="naut-touch-row min-w-0 flex-1 text-left md:pointer-events-none flex flex-col justify-center"
+                aria-expanded={mobileDetailsOpen}
+              >
+                <div className="text-[12.5px] md:text-[13.5px] font-medium text-[#f4f1ea] flex items-center gap-2 truncate">
+                  <span className="truncate">{weather.honestConditionHeadline}</span>
+                  <span className="md:hidden font-mono text-[12px] text-[#8dc2b5] tabular-nums shrink-0">
+                    {weather.temperatureC.toFixed(1)}°C
+                  </span>
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[#e8e3d9] tabular-nums">
-                  <span className="text-[13.5px] font-medium text-[#f4f1ea]">
+                <div
+                  className={`${
+                    mobileDetailsOpen ? 'flex' : 'hidden md:flex'
+                  } mt-1.5 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[#e8e3d9] tabular-nums`}
+                >
+                  <span className="hidden md:inline text-[13.5px] font-medium text-[#f4f1ea]">
                     {weather.temperatureC.toFixed(1)}°C
                   </span>
                   <span
@@ -549,28 +563,38 @@ export function CapsuleHUD({
                   <span className="text-[#b9b4aa]">{Math.round(weather.humidityPct)}% RH</span>
                   <span className="text-[#b9b4aa]">Vis {formatHonestVisibility(weather.visibilityM)}</span>
                 </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setDossierOpen((v) => !v)}
-                disabled={hideIdentity}
-                className="shrink-0 rounded-lg border border-[#f2ede2]/15 hover:border-[#8dc2b5]/50 disabled:opacity-40 bg-[#f2ede2]/[0.04] px-2.5 py-1 text-[10px] font-mono tracking-[0.08em] text-[#ebe6dc] flex items-center gap-1 transition-colors"
-                title={hideIdentity ? 'Dossier sealed in Detective Mode' : 'Expand scientific evidence & provenance dossier'}
-              >
-                <span>{hideIdentity ? 'Sealed' : 'Dossier'}</span>
-                {!hideIdentity && (dossierOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />)}
               </button>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileDetailsOpen((v) => !v)}
+                  aria-label={mobileDetailsOpen ? 'Collapse weather details' : 'Expand weather details'}
+                  className="md:hidden naut-touch-btn inline-flex items-center justify-center rounded-lg border border-[#f2ede2]/15 bg-[#f2ede2]/[0.04] text-[#ebe6dc]"
+                >
+                  {mobileDetailsOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDossierOpen((v) => !v)}
+                  disabled={hideIdentity}
+                  className="naut-touch-btn inline-flex items-center justify-center shrink-0 rounded-lg border border-[#f2ede2]/15 hover:border-[#8dc2b5]/50 disabled:opacity-40 bg-[#f2ede2]/[0.04] px-2.5 py-1 text-[10px] font-mono tracking-[0.08em] text-[#ebe6dc] gap-1 transition-colors"
+                  title={hideIdentity ? 'Dossier sealed in Detective Mode' : 'Expand scientific evidence & provenance dossier'}
+                >
+                  <span>{hideIdentity ? 'Sealed' : 'Dossier'}</span>
+                  {!hideIdentity && (dossierOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />)}
+                </button>
+              </div>
             </div>
 
             {weather.uncertaintyNote && isAmberAlert && (
-              <div className="mt-2 flex items-start gap-1.5 text-[10.5px] leading-snug text-[#eac181]">
+              <div className={`${mobileDetailsOpen ? 'flex' : 'hidden md:flex'} mt-2 items-start gap-1.5 text-[10.5px] leading-snug text-[#eac181]`}>
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>{weather.uncertaintyNote}</span>
               </div>
             )}
 
-            <div className="mt-2.5 pt-2 border-t border-[#f2ede2]/10 flex flex-wrap items-center justify-between gap-2">
+            <div className={`${mobileDetailsOpen ? 'flex' : 'hidden md:flex'} mt-2.5 pt-2 border-t border-[#f2ede2]/10 flex-wrap items-center justify-between gap-2`}>
               <div className="flex items-center gap-2 min-w-0 flex-wrap">
                 <span
                   className={`inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-[0.08em] border ${getBadgeStyle(
@@ -601,9 +625,10 @@ export function CapsuleHUD({
                     type="button"
                     onClick={onRefreshWeather}
                     title="Refresh live weather"
-                    className="hover:text-[#f4f1ea] transition-colors"
+                    aria-label="Refresh live weather"
+                    className="naut-touch-btn inline-flex items-center justify-center hover:text-[#f4f1ea] transition-colors rounded-lg"
                   >
-                    <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin text-[#8dc2b5]' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 md:w-3 md:h-3 ${isRefreshing ? 'animate-spin text-[#8dc2b5]' : ''}`} />
                   </button>
                 )}
               </div>
@@ -637,7 +662,7 @@ export function CapsuleHUD({
                       type="button"
                       onClick={() => onSelectPreset(preset.id)}
                       title={preset.hint}
-                      className={`rounded-lg px-2 py-1.5 font-mono text-[10.5px] transition-colors border ${
+                      className={`naut-touch-btn inline-flex items-center justify-center rounded-lg px-2 py-1.5 font-mono text-[10.5px] transition-colors border ${
                         active
                           ? isLive
                             ? 'bg-[#2f625c]/65 border-[#8dc2b5] text-[#f4f1ea]'
@@ -700,7 +725,7 @@ export function CapsuleHUD({
             </div>
           )}
 
-          <div className="naut-glass rounded-full p-1 flex items-center gap-1">
+          <div className="naut-glass rounded-full p-1 flex items-center gap-1 max-md:w-full max-md:justify-between">
             <button
               type="button"
               onClick={onToggleAudio}
@@ -709,13 +734,13 @@ export function CapsuleHUD({
                   ? `Mute (${place.landform.baselineSoundLabel} + wind + ${place.builtCharacter.roofMaterialLabel})`
                   : `Enable ambient soundscape (${place.landform.baselineSoundLabel})`
               }
-              className={`rounded-full px-3 py-1.5 flex items-center gap-1.5 text-[11px] font-mono transition-colors ${
+              className={`naut-touch-btn inline-flex items-center justify-center rounded-full px-3 py-1.5 gap-1.5 text-[11px] font-mono transition-colors ${
                 audioEnabled
                   ? 'bg-[#2f625c]/60 text-[#f4f1ea]'
                   : 'text-[#ccc7bc] hover:text-[#f4f1ea] hover:bg-[#f2ede2]/[0.07]'
               }`}
             >
-              {audioEnabled ? <Volume2 className="w-3.5 h-3.5 text-[#a9d5cb]" /> : <VolumeX className="w-3.5 h-3.5" />}
+              {audioEnabled ? <Volume2 className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#a9d5cb]" /> : <VolumeX className="w-4 h-4 md:w-3.5 md:h-3.5" />}
               <span className="hidden sm:inline">{audioEnabled ? 'Sound On' : 'Sound'}</span>
             </button>
 
@@ -723,7 +748,7 @@ export function CapsuleHUD({
               type="button"
               onClick={onToggleViewpoint}
               title={`Switch viewpoint (${activeVp.label})`}
-              className="rounded-full px-3 py-1.5 flex items-center gap-1.5 text-[11px] font-mono text-[#ccc7bc] hover:text-[#f4f1ea] hover:bg-[#f2ede2]/[0.07] transition-colors"
+              className="naut-touch-btn inline-flex items-center justify-center rounded-full px-3 py-1.5 gap-1.5 text-[11px] font-mono text-[#ccc7bc] hover:text-[#f4f1ea] hover:bg-[#f2ede2]/[0.07] transition-colors"
             >
               <span>View {activeViewpointIdx + 1}/2</span>
             </button>
@@ -732,9 +757,9 @@ export function CapsuleHUD({
               type="button"
               onClick={onToggleStudyMode}
               title="Enter Study Mode (H)"
-              className="rounded-full px-3 py-1.5 flex items-center gap-1.5 text-[11px] font-mono text-[#ccc7bc] hover:text-[#f4f1ea] hover:bg-[#f2ede2]/[0.07] transition-colors"
+              className="naut-touch-btn inline-flex items-center justify-center rounded-full px-3 py-1.5 gap-1.5 text-[11px] font-mono text-[#ccc7bc] hover:text-[#f4f1ea] hover:bg-[#f2ede2]/[0.07] transition-colors"
             >
-              <EyeOff className="w-3.5 h-3.5" />
+              <EyeOff className="w-4 h-4 md:w-3.5 md:h-3.5" />
               <span className="hidden sm:inline">Study</span>
             </button>
 
@@ -742,13 +767,13 @@ export function CapsuleHUD({
               type="button"
               onClick={() => setLabOpen((v) => !v)}
               title="Weather Lab"
-              className={`rounded-full px-3 py-1.5 flex items-center gap-1.5 text-[11px] font-mono transition-colors ${
+              className={`naut-touch-btn inline-flex items-center justify-center rounded-full px-3 py-1.5 gap-1.5 text-[11px] font-mono transition-colors ${
                 labOpen || weather.isOverride
                   ? 'bg-[#d9a45b]/25 text-[#f2cb8e]'
                   : 'text-[#ccc7bc] hover:text-[#f4f1ea] hover:bg-[#f2ede2]/[0.07]'
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <SlidersHorizontal className="w-4 h-4 md:w-3.5 md:h-3.5" />
               <span className="hidden sm:inline">Lab</span>
             </button>
           </div>

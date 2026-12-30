@@ -87,7 +87,7 @@ export function SpaceStationHUD({
             }}
           />
           {/* Subtle EMU suit telemetry pill */}
-          <div className="absolute top-20 left-6 sm:left-9 naut-glass-subtle rounded-full px-3 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase text-[#a9d5cb]">
+          <div className="absolute top-[max(4rem,calc(env(safe-area-inset-top)+3.25rem))] left-3 sm:top-20 sm:left-9 naut-glass-subtle rounded-full px-3 py-1 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] uppercase text-[#a9d5cb]">
             <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#5eead4] animate-pulse" />
             <span>EMU Suit · 29.6 kPa O₂ · SAFER N₂</span>
           </div>
@@ -150,7 +150,7 @@ export function SpaceStationHUD({
               e.currentTarget.blur();
               onTriggerAirlock();
             }}
-            className="naut-glass rounded-xl px-4 py-2.5 border-[#fbbf24]/55 hover:border-[#ffd58a] transition-colors flex flex-col items-center gap-1 text-center cursor-pointer"
+            className="naut-touch-btn naut-glass rounded-xl px-4 py-2.5 border-[#fbbf24]/55 hover:border-[#ffd58a] transition-colors flex flex-col items-center gap-1 text-center cursor-pointer"
           >
             <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.12em] uppercase text-[#ffd58a]">
               <span className="px-1.5 py-0.5 rounded bg-[#fbbf24]/20 border border-[#fbbf24]/55 text-[#f4f1ea] text-[9.5px]">
@@ -183,8 +183,8 @@ export function SpaceStationHUD({
       )}
 
       {/* Bottom-Center ISS Telemetry, Mode-Gated Quick-Float Presets & Exit */}
-      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 max-w-[780px] w-[calc(100%-2rem)]">
-        <div className="naut-glass rounded-2xl px-4 py-2.5 border-[#7dd3fc]/30 space-y-2 animate-naut-fade">
+      <div className="fixed bottom-0 md:bottom-5 left-1/2 -translate-x-1/2 z-20 max-w-[780px] w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] naut-safe-bottom md:pb-0">
+        <div className="naut-glass rounded-2xl px-3 py-2 md:px-4 md:py-2.5 border-[#7dd3fc]/30 space-y-2 animate-naut-fade">
           {/* Top row: Station identity, compartment, live tracking stats */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-[0.12em] uppercase">
@@ -246,7 +246,7 @@ export function SpaceStationHUD({
                   e.currentTarget.blur();
                   onExitToEarthOrbit();
                 }}
-                className="shrink-0 rounded-lg bg-[#2f625c]/80 hover:bg-[#3a7a72] transition-colors px-2.5 py-1 font-mono text-[9.5px] tracking-[0.08em] uppercase text-[#f4f1ea] flex items-center gap-1.5"
+                className="naut-touch-btn shrink-0 rounded-lg bg-[#2f625c]/80 hover:bg-[#3a7a72] transition-colors px-3 py-1.5 md:px-2.5 md:py-1 font-mono text-[9.5px] tracking-[0.08em] uppercase text-[#f4f1ea] flex items-center justify-center gap-1.5"
               >
                 <ArrowLeft className="w-3 h-3" />
                 <span>Earth Orbit</span>
@@ -270,9 +270,9 @@ export function SpaceStationHUD({
           </div>
 
           {/* Bottom row: Mode-gated quick-float stations + controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#f2ede2]/[0.08]">
-            <div className="flex items-center gap-1.5">
-              <span className="font-mono text-[8.5px] tracking-[0.12em] uppercase text-[#b9b4aa]/70 mr-0.5 flex items-center gap-1">
+          <div className="flex flex-col md:flex-row md:flex-wrap md:items-center justify-between gap-2 pt-1.5 border-t border-[#f2ede2]/[0.08]">
+            <div className="flex items-center gap-1.5 overflow-x-auto naut-no-scrollbar">
+              <span className="font-mono text-[8.5px] tracking-[0.12em] uppercase text-[#b9b4aa]/70 mr-0.5 flex items-center gap-1 shrink-0">
                 <Compass className="w-2.5 h-2.5 text-[#7dd3fc]" />
                 {isEva ? 'EVA:' : 'Cabin:'}
               </span>
@@ -285,15 +285,18 @@ export function SpaceStationHUD({
                     onSelectPreset(p);
                   }}
                   disabled={isCycling}
-                  className="rounded-md border border-[#f2ede2]/15 hover:border-[#7dd3fc]/60 disabled:opacity-40 bg-white/[0.04] hover:bg-white/[0.1] px-2 py-0.5 font-mono text-[9px] tracking-[0.08em] uppercase text-[#e8e3d9] transition-colors"
+                  className="naut-touch-btn shrink-0 rounded-md border border-[#f2ede2]/15 hover:border-[#7dd3fc]/60 disabled:opacity-40 bg-white/[0.04] hover:bg-white/[0.1] px-3 md:px-2 py-1 md:py-0.5 font-mono text-[9.5px] md:text-[9px] tracking-[0.08em] uppercase text-[#e8e3d9] transition-colors"
                 >
                   {p.label}
                 </button>
               ))}
             </div>
 
-            <span className="font-mono text-[8.5px] tracking-[0.06em] text-[#b9b4aa]/75 uppercase">
+            <span className="hidden md:inline font-mono text-[8.5px] tracking-[0.06em] text-[#b9b4aa]/75 uppercase">
               WASD float · Space/C up/down · Drag 360° look · Scroll zoom · [E] Airlock
+            </span>
+            <span className="md:hidden font-mono text-[8px] tracking-[0.06em] text-[#b9b4aa]/75 uppercase">
+              Drag 360° look · Pinch zoom · Tap presets
             </span>
           </div>
         </div>

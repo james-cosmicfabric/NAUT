@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Cloud, Compass, Eye, Shuffle, X, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Clock, Cloud, Compass, Eye, Map as MapIcon, Orbit, Shuffle, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import * as THREE from 'three';
 import { PlaceCapsule, PlaceId, ResolvedWeatherState } from '../../types/naut';
 import { formatCoordinates } from '../../data/placeRegistry';
@@ -119,6 +119,8 @@ export function GlobeView({
   const [navMode, setNavMode] = useState<SolarNavMode>('orbit');
   const [selectedLandmark, setSelectedLandmark] = useState<PlanetaryLandmark | null>(null);
   const [nodesOpen, setNodesOpen] = useState(false);
+  const [mobileDrawer, setMobileDrawer] = useState<null | 'planets' | 'nodes' | 'map' | 'time'>(null);
+  const mobileDrawerDragYRef = useRef<number | null>(null);
   const [distanceMetric, setDistanceMetric] = useState<'r' | 'a'>('r');
   const [solarDossierOpen, setSolarDossierOpen] = useState(false);
   const [isWarping, setIsWarping] = useState(false);
@@ -373,12 +375,15 @@ export function GlobeView({
       }
 
       // 2. Greedy anti-overlap label placement for visible sky markers outside HUD safe zones
+      const isNarrowViewport = data.width < 768;
       const inHudZone = (x: number, y: number) =>
-        x > data.width - 275 ||
-        (x < 190 && y < 95) ||
-        (nodesOpenRef.current
-          ? x < 340 && y > data.height - 320
-          : x < 190 && y > data.height - 80);
+        isNarrowViewport
+          ? y < 76 || y > data.height - 96
+          : x > data.width - 275 ||
+            (x < 190 && y < 95) ||
+            (nodesOpenRef.current
+              ? x < 340 && y > data.height - 320
+              : x < 190 && y > data.height - 80);
 
       const isOverview = data.navMode === 'overview';
       const visibleCandidates = data.planets
@@ -710,7 +715,7 @@ export function GlobeView({
               onClick={() => handleTeleportPlanet(row.id)}
               aria-label={`Travel to ${row.name}`}
               style={{ opacity: 0, pointerEvents: 'none', left: 0, top: 0 }}
-              className="absolute -ml-[5px] -mt-[5px] w-[10px] h-[10px] rounded-full flex items-center justify-center cursor-pointer transition-opacity duration-150 focus:outline-none"
+              className="absolute -ml-[5px] -mt-[5px] w-[10px] h-[10px] max-md:-ml-[22px] max-md:-mt-[22px] max-md:w-[44px] max-md:h-[44px] rounded-full flex items-center justify-center cursor-pointer transition-opacity duration-150 focus:outline-none"
             >
               <span
                 className={`block w-[10px] h-[10px] rounded-full transition-transform ${
@@ -725,7 +730,7 @@ export function GlobeView({
                 ref={(node) => {
                   skyLabelRefs.current[row.id] = node;
                 }}
-                style={{ left: '5px', top: '5px', opacity: 0 }}
+                style={{ left: '50%', top: '50%', opacity: 0 }}
                 className="pointer-events-none absolute -translate-y-1/2 whitespace-nowrap font-mono text-[8.5px] tracking-[0.14em] uppercase flex items-center gap-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
               >
                 <span style={{ color: isHov ? '#f4f1ea' : row.color }}>{row.name}</span>
@@ -747,7 +752,7 @@ export function GlobeView({
           onClick={handleTeleportIss}
           aria-label="Travel to International Space Station"
           style={{ opacity: 0, pointerEvents: 'none', left: 0, top: 0 }}
-          className="absolute -ml-[6px] -mt-[6px] w-[12px] h-[12px] rounded-sm flex items-center justify-center cursor-pointer transition-opacity duration-150 focus:outline-none"
+          className="absolute -ml-[6px] -mt-[6px] w-[12px] h-[12px] max-md:-ml-[22px] max-md:-mt-[22px] max-md:w-[44px] max-md:h-[44px] rounded-sm flex items-center justify-center cursor-pointer transition-opacity duration-150 focus:outline-none"
         >
           <span
             className="block w-[9px] h-[9px] rotate-45"
@@ -757,7 +762,7 @@ export function GlobeView({
             }}
           />
           <span
-            style={{ left: '14px', top: '6px' }}
+            style={{ left: 'calc(50% + 8px)', top: '50%' }}
             className="pointer-events-none absolute -translate-y-1/2 whitespace-nowrap font-mono text-[8.5px] tracking-[0.14em] uppercase flex items-center gap-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
           >
             <span className="text-[#7dd3fc]">ISS</span>
@@ -886,7 +891,7 @@ export function GlobeView({
 
       {/* Top-Left Minimal NAUT Wordmark with Subtle Monochrome Saturn Emblem */}
       <header
-        className={`absolute top-6 left-6 sm:top-8 sm:left-9 pointer-events-none transition-opacity duration-500 ${
+        className={`absolute top-[max(0.75rem,env(safe-area-inset-top))] left-4 md:top-8 md:left-9 pointer-events-none transition-opacity duration-500 ${
           transitionTargetId ? 'opacity-0' : 'opacity-100'
         }`}
       >
@@ -898,7 +903,7 @@ export function GlobeView({
             viewBox="0 0 120 72"
             fill="none"
             aria-hidden="true"
-            className="pointer-events-none absolute -left-4 -top-3.5 z-0 opacity-[0.26] animate-naut-saturn"
+            className="pointer-events-none absolute -left-3 -top-2.5 w-[78px] h-[48px] md:w-[102px] md:h-[64px] md:-left-4 md:-top-3.5 z-0 opacity-[0.26] animate-naut-saturn"
           >
             <defs>
               <linearGradient id="nautSaturnLit" x1="0%" y1="40%" x2="88%" y2="55%">
@@ -934,15 +939,32 @@ export function GlobeView({
             </g>
           </svg>
 
-          <h1 className="relative z-10 text-[30px] sm:text-[36px] font-medium tracking-[0.18em] text-[#f4f1ea] leading-none drop-shadow-[0_1px_8px_rgba(2,4,8,0.85)]">
+          <h1 className="relative z-10 text-[24px] md:text-[36px] font-medium tracking-[0.18em] text-[#f4f1ea] leading-none drop-shadow-[0_1px_8px_rgba(2,4,8,0.85)]">
             NAUT
           </h1>
         </div>
       </header>
 
-      {/* Bottom-Left: Contextual info/controls + Collapsible Earth Place Capsules Menu */}
+      {/* Mobile Top-Right Quick Audio Button (sits cleanly left of DBG) */}
+      {!transitionTargetId && navMode !== 'station' && (
+        <button
+          type="button"
+          onClick={onToggleAudio}
+          aria-label={audioEnabled ? 'Mute solar scene sound' : 'Enable solar scene sound'}
+          aria-pressed={audioEnabled}
+          className="md:hidden naut-touch-btn naut-glass-subtle fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[62px] z-20 rounded-full w-11 h-11 grid place-items-center text-[#f4f1ea] active:scale-95 transition-transform"
+        >
+          {audioEnabled ? (
+            <Volume2 className="w-4 h-4 text-[#8dc2b5]" />
+          ) : (
+            <VolumeX className="w-4 h-4 text-[#b9b4aa]/80" />
+          )}
+        </button>
+      )}
+
+      {/* Bottom-Left: Contextual info/controls + Collapsible Earth Place Capsules Menu (Desktop ≥768px) */}
       <aside
-        className={`absolute bottom-5 left-5 sm:bottom-6 sm:left-8 z-20 flex flex-col items-start gap-2 transition-opacity duration-500 ${
+        className={`hidden md:flex absolute bottom-5 left-5 sm:bottom-6 sm:left-8 z-20 flex-col items-start gap-2 transition-opacity duration-500 ${
           transitionTargetId || navMode === 'station' ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
@@ -1168,9 +1190,9 @@ export function GlobeView({
         </div>
       </aside>
 
-      {/* Right Column: Telemetry + Solar Map (hidden when aboard ISS to prevent overlap & frame Cupola cleanly) */}
+      {/* Right Column: Telemetry + Solar Map (Desktop ≥768px; hidden aboard ISS) */}
       <div
-        className={`pointer-events-none absolute top-4 bottom-4 right-5 sm:top-6 sm:bottom-6 sm:right-8 z-10 flex flex-col items-end justify-between gap-2 transition-opacity duration-500 ${
+        className={`hidden md:flex pointer-events-none absolute top-4 bottom-4 right-5 sm:top-6 sm:bottom-6 sm:right-8 z-10 flex-col items-end justify-between gap-2 transition-opacity duration-500 ${
           transitionTargetId || navMode === 'station' ? 'opacity-0 invisible pointer-events-none' : 'opacity-100 visible'
         }`}
         aria-hidden={Boolean(transitionTargetId) || navMode === 'station'}
@@ -1401,9 +1423,10 @@ export function GlobeView({
               <button
                 type="button"
                 onClick={() => setSelectedLandmark(null)}
-                className="text-[#b9b4aa] hover:text-white p-0.5"
+                aria-label="Close landmark card"
+                className="naut-touch-btn inline-flex items-center justify-center text-[#b9b4aa] hover:text-white p-0.5 rounded-lg"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 md:w-3.5 md:h-3.5" />
               </button>
             </div>
             <div className="flex items-center gap-3 font-mono text-[10px] text-[#8dc2b5]">
@@ -1431,10 +1454,10 @@ export function GlobeView({
         />
       ) : (
       <div
-        className={`pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 transition-opacity duration-500 flex flex-col items-center gap-1.5 ${
+        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 transition-opacity duration-500 flex-col items-center gap-1.5 z-20 ${
           navMode === 'orbit' || navMode === 'overview'
-            ? 'w-auto max-w-[420px]'
-            : 'max-w-[680px] w-[calc(100%-3rem)]'
+            ? 'hidden md:flex bottom-4 w-auto max-w-[420px]'
+            : 'flex bottom-[max(0.75rem,env(safe-area-inset-bottom))] md:bottom-4 w-[calc(100%-1.5rem)] max-w-[540px] md:max-w-[680px]'
         } ${
           transitionTargetId ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
@@ -1442,29 +1465,29 @@ export function GlobeView({
         {navMode === 'orbit' || navMode === 'overview' ? (
           <TimeWarpBar snapshot={simClock} />
         ) : (
-          <div className="pointer-events-auto w-full max-w-[540px] naut-glass rounded-2xl px-4 py-3 border-[#8dc2b5]/35 space-y-2 animate-naut-fade">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.14em] uppercase text-[#f4f1ea]">
-                <span className="inline-block w-2 h-2 rounded-full bg-[#8dc2b5] animate-pulse" />
-                <span>
+          <div className="pointer-events-auto w-full max-w-[540px] naut-glass rounded-2xl px-3.5 py-2.5 md:px-4 md:py-3 border-[#8dc2b5]/35 space-y-2 animate-naut-fade">
+            <div className="flex items-center justify-between gap-2 md:gap-3">
+              <div className="flex items-center gap-2 font-mono text-[10px] md:text-[10.5px] tracking-[0.12em] md:tracking-[0.14em] uppercase text-[#f4f1ea] min-w-0">
+                <span className="inline-block w-2 h-2 rounded-full bg-[#8dc2b5] animate-pulse shrink-0" />
+                <span className="truncate">
                   {navMode === 'cruise'
                     ? issSelected
                       ? 'CRUISE → ISS (LEO)'
                       : `CRUISE → ${activePlanet}`
                     : 'FREE FLIGHT · 6-DOF'}
                 </span>
-                <span className="opacity-35">·</span>
-                <span ref={flightHudSpeedRef} className="text-[#ffd58a] tabular-nums">
+                <span className="opacity-35 hidden sm:inline">·</span>
+                <span ref={flightHudSpeedRef} className="hidden sm:inline text-[#ffd58a] tabular-nums">
                   0 km/s
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {navMode === 'cruise' ? (
                   <button
                     type="button"
                     onClick={() => setInstantJumpSeq((s) => s + 1)}
-                    className="rounded-full bg-[#2f625c]/75 hover:bg-[#3a7a72] px-2.5 py-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#f4f1ea]"
+                    className="naut-touch-btn inline-flex items-center justify-center rounded-full bg-[#2f625c]/80 hover:bg-[#3a7a72] px-3.5 py-1.5 md:px-2.5 md:py-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#f4f1ea] whitespace-nowrap"
                   >
                     Snap Now
                   </button>
@@ -1472,9 +1495,9 @@ export function GlobeView({
                   <button
                     type="button"
                     onClick={() => setCaptureOrbitSeq((s) => s + 1)}
-                    className="rounded-full bg-[#2f625c]/75 hover:bg-[#3a7a72] px-2.5 py-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#f4f1ea]"
+                    className="naut-touch-btn inline-flex items-center justify-center rounded-full bg-[#2f625c]/80 hover:bg-[#3a7a72] px-3.5 py-1.5 md:px-2.5 md:py-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#f4f1ea] whitespace-nowrap"
                   >
-                    [F] Lock Orbit
+                    <span className="hidden md:inline">[F] </span>Lock Orbit
                   </button>
                 )}
               </div>
@@ -1512,10 +1535,13 @@ export function GlobeView({
                   </>
                 )}
               </div>
-              <span className="text-[8.5px] uppercase tracking-[0.08em] text-[#b9b4aa]/80">
+              <span className="hidden md:inline text-[8.5px] uppercase tracking-[0.08em] text-[#b9b4aa]/80">
                 {navMode === 'cruise'
                   ? 'Drag look · Scroll throttle · WASD free-fly'
                   : 'WASD fly · Q/E vert · Shift boost · Drag steer'}
+              </span>
+              <span className="md:hidden text-[8.5px] uppercase tracking-[0.08em] text-[#b9b4aa]/80">
+                Drag look · Pinch {navMode === 'cruise' ? 'throttle' : 'speed'}
               </span>
             </div>
           </div>
@@ -1523,12 +1549,487 @@ export function GlobeView({
       </div>
       )}
 
+      {/* Mobile Collapsible Bottom Drawer & 4-Tab Action Dock (<768px) */}
+      {!transitionTargetId && navMode !== 'station' && (navMode === 'orbit' || navMode === 'overview') && (
+        <div className="md:hidden">
+          {/* Transparent backdrop to dismiss drawer and return to full canvas */}
+          {mobileDrawer !== null && (
+            <button
+              type="button"
+              aria-label="Close drawer"
+              onClick={() => setMobileDrawer(null)}
+              className="fixed inset-0 z-20 bg-black/25 cursor-default"
+            />
+          )}
+
+          {/* Compact active-planet pill when inspecting non-Earth bodies with drawer closed */}
+          {mobileDrawer === null && navMode === 'orbit' && activePlanet !== 'EARTH' && (
+            <div className="fixed left-3 right-3 bottom-[calc(env(safe-area-inset-bottom)+4.6rem)] z-20 flex items-center justify-between gap-2 naut-glass rounded-2xl px-2.5 py-1.5 animate-naut-fade">
+              <button
+                type="button"
+                onClick={() => setMobileDrawer('planets')}
+                className="naut-touch-row flex-1 min-w-0 flex items-center gap-2 text-left pl-1"
+              >
+                <span
+                  className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: PLANET_BY_ID[activePlanet].color }}
+                />
+                <div className="min-w-0">
+                  <div className="font-mono text-[10.5px] tracking-[0.12em] text-[#f4f1ea] truncate">
+                    {PLANET_BY_ID[activePlanet].name}
+                  </div>
+                  <div className="font-mono text-[9px] text-[#ffb14d]/85 tabular-nums truncate">
+                    r {(liveHelioRadiiAu[activePlanet] ?? PLANET_BY_ID[activePlanet].semiMajorAxisAu).toFixed(2)} AU
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTeleportPlanet('EARTH')}
+                className="naut-touch-btn shrink-0 rounded-xl bg-[#2f625c]/85 active:bg-[#3a7a72] px-3 font-mono text-[10px] tracking-[0.08em] uppercase text-[#f4f1ea] inline-flex items-center gap-1"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Earth</span>
+              </button>
+            </div>
+          )}
+
+          {/* Collapsible Bottom Sheet Drawer */}
+          {mobileDrawer !== null && (
+            <section
+              aria-label={`Mobile ${mobileDrawer} panel`}
+              className="fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-30 naut-glass rounded-2xl overflow-hidden flex flex-col animate-naut-sheet naut-mobile-drawer"
+            >
+              {/* Drag handle + header */}
+              <div
+                onTouchStart={(e) => {
+                  mobileDrawerDragYRef.current = e.touches[0]?.clientY ?? null;
+                }}
+                onTouchMove={(e) => {
+                  const startY = mobileDrawerDragYRef.current;
+                  const curY = e.touches[0]?.clientY;
+                  if (startY !== null && curY !== undefined && curY - startY > 45) {
+                    mobileDrawerDragYRef.current = null;
+                    setMobileDrawer(null);
+                  }
+                }}
+                onTouchEnd={() => {
+                  mobileDrawerDragYRef.current = null;
+                }}
+                className="px-3.5 pt-2 pb-1.5 border-b border-[#f2ede2]/10 flex flex-col gap-1.5 shrink-0"
+              >
+                <div className="w-9 h-1 rounded-full bg-[#f2ede2]/25 mx-auto" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-mono text-[10.5px] tracking-[0.16em] uppercase text-[#f4f1ea] flex items-center gap-2 min-w-0 truncate">
+                    {mobileDrawer === 'planets' && (
+                      <>
+                        <Orbit className="w-3.5 h-3.5 text-[#8dc2b5]" />
+                        <span>Ephemeris · Bodies</span>
+                      </>
+                    )}
+                    {mobileDrawer === 'nodes' && (
+                      <>
+                        <Cloud className="w-3.5 h-3.5 text-[#8dc2b5]" />
+                        <span>Earth Nodes · {String(places.length).padStart(2, '0')}</span>
+                      </>
+                    )}
+                    {mobileDrawer === 'map' && (
+                      <>
+                        <MapIcon className="w-3.5 h-3.5 text-[#8dc2b5]" />
+                        <span>Solar System Map</span>
+                      </>
+                    )}
+                    {mobileDrawer === 'time' && (
+                      <>
+                        <Clock className="w-3.5 h-3.5 text-[#8dc2b5]" />
+                        <span>Time Warp Controls</span>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {mobileDrawer === 'planets' && (
+                      <button
+                        type="button"
+                        onClick={() => setDistanceMetric((m) => (m === 'r' ? 'a' : 'r'))}
+                        className="naut-touch-btn inline-flex items-center justify-center rounded-lg border border-[#8dc2b5]/35 bg-[#8dc2b5]/10 px-2.5 font-mono text-[9.5px] text-[#a9d5cb]"
+                      >
+                        {distanceMetric === 'r' ? (simClock.isLive ? 'r LIVE' : 'r SIM') : 'a MEAN'}
+                      </button>
+                    )}
+                    {mobileDrawer === 'nodes' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileDrawer(null);
+                          handleSurpriseMe();
+                        }}
+                        className="naut-touch-btn inline-flex items-center justify-center gap-1 rounded-lg border border-[#f2ede2]/15 px-2.5 font-mono text-[9.5px] text-[#e8e3d9]"
+                      >
+                        <Shuffle className="w-3 h-3 text-[#8dc2b5]" />
+                        <span>Random</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMobileDrawer(null)}
+                      aria-label="Close panel"
+                      className="naut-touch-btn inline-flex items-center justify-center rounded-lg text-[#b9b4aa] hover:text-[#f4f1ea] active:bg-white/10"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Scrollable drawer body */}
+              <div className="p-3 overflow-y-auto naut-no-scrollbar space-y-2.5">
+                {mobileDrawer === 'planets' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIssSelected(false);
+                        setToast(null);
+                        setSelectedLandmark(null);
+                        setOverviewSeq((s) => s + 1);
+                        setMobileDrawer(null);
+                      }}
+                      className={`naut-touch-row w-full flex items-center justify-between gap-2 rounded-xl px-3 font-mono text-[10.5px] tracking-[0.12em] uppercase transition-colors ${
+                        navMode === 'overview'
+                          ? 'bg-[#ffd58a]/18 border border-[#ffd58a]/50 text-[#ffd58a]'
+                          : 'bg-white/[0.04] border border-[#f2ede2]/12 text-[#f4f1ea]'
+                      }`}
+                    >
+                      <span>Solar System Overview</span>
+                      <span className="text-[9.5px] text-[#b9b4aa]">
+                        {navMode === 'overview' ? 'ACTIVE' : 'VIEW'}
+                      </span>
+                    </button>
+
+                    {navMode === 'orbit' && activePlanet !== 'EARTH' && (
+                      <div className="rounded-xl bg-white/[0.03] border border-[#f2ede2]/10 p-2.5 space-y-1">
+                        <div className="font-mono text-[9.5px] text-[#8dc2b5] uppercase">
+                          Current Orbit · {PLANET_BY_ID[activePlanet].name}
+                        </div>
+                        <div className="text-[11px] text-[#d8d3c8] leading-snug">
+                          {PLANET_BY_ID[activePlanet].atmosphereLabel}
+                        </div>
+                        {PLANET_BY_ID[activePlanet].visualNote && (
+                          <div className="font-mono text-[9px] text-[#ffd58a]/85 leading-snug">
+                            {PLANET_BY_ID[activePlanet].visualNote}
+                          </div>
+                        )}
+                        <div className="font-mono text-[9px] text-[#b9b4aa]/80 truncate">
+                          MOONS · {(PLANET_BY_ID[activePlanet].moons ?? []).map((m) => m.name).join(' · ') || 'None known'}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <div className="px-1 font-mono text-[8.5px] tracking-[0.14em] text-[#b9b4aa]/65 uppercase">
+                        Planets (8) &amp; Dwarf Planet
+                      </div>
+                      {PLANET_CATALOG.map((row) => {
+                        const isCurrent = activePlanet === row.id && navMode !== 'overview';
+                        const helioR = liveHelioRadiiAu[row.id] ?? row.semiMajorAxisAu;
+                        const shownDist =
+                          distanceMetric === 'r'
+                            ? `${helioR.toFixed(2)} AU`
+                            : `${row.semiMajorAxisAu.toFixed(2)} AU`;
+                        return (
+                          <button
+                            key={`m-${row.id}`}
+                            type="button"
+                            onClick={() => {
+                              handleTeleportPlanet(row.id);
+                              setMobileDrawer(null);
+                            }}
+                            className={`naut-touch-row w-full flex items-center gap-2.5 rounded-xl px-3 text-left transition-colors ${
+                              isCurrent
+                                ? 'bg-[#8dc2b5]/18 border border-[#8dc2b5]/40'
+                                : 'bg-white/[0.03] border border-transparent active:bg-white/[0.1]'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block w-2 h-2 shrink-0 ${
+                                row.bodyClass === 'dwarf' ? 'rotate-45' : 'rounded-full'
+                              }`}
+                              style={{ backgroundColor: row.color }}
+                            />
+                            <span className="font-mono text-[11px] tracking-[0.12em] text-[#f4f1ea]">
+                              {row.name}
+                            </span>
+                            {row.bodyClass === 'dwarf' && (
+                              <span className="font-mono text-[7.5px] px-1 py-0.5 rounded bg-white/10 text-[#d8d3c8]">
+                                DWARF
+                              </span>
+                            )}
+                            <span
+                              className={`ml-auto font-mono text-[10px] tabular-nums ${
+                                isCurrent ? 'text-[#8dc2b5]' : 'text-[#ffb14d]/80'
+                              }`}
+                            >
+                              {isCurrent ? (isWarping ? 'SNAP' : `ORBIT · ${shownDist}`) : shownDist}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="pt-2 border-t border-[#f2ede2]/10 space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleTeleportIss();
+                          setMobileDrawer(null);
+                        }}
+                        className={`naut-touch-row w-full flex items-center gap-2.5 rounded-xl px-3 text-left ${
+                          issSelected
+                            ? 'bg-[#7dd3fc]/20 border border-[#7dd3fc]/50'
+                            : 'bg-white/[0.04] border border-[#f2ede2]/10 active:bg-white/[0.1]'
+                        }`}
+                      >
+                        <span className="inline-block w-2 h-2 rotate-45 bg-[#7dd3fc] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-mono text-[11px] tracking-[0.12em] text-[#bfeaff]">
+                            ISS · USOS
+                          </div>
+                          <div className="font-mono text-[8.5px] text-[#b9b4aa]/75 uppercase truncate">
+                            {issTrackLabel} · 51.6° INC
+                          </div>
+                        </div>
+                        <span className="ml-auto font-mono text-[10px] text-[#7dd3fc] tabular-nums shrink-0">
+                          {issSelected ? 'ABOARD' : `${Math.round(issAltKm)} km`}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileDrawer(null);
+                          setSolarDossierOpen(true);
+                        }}
+                        className="naut-touch-row w-full rounded-xl border border-[#f2ede2]/12 bg-white/[0.03] px-3 font-mono text-[10px] tracking-[0.12em] uppercase text-[#a9d5cb] flex items-center justify-between"
+                      >
+                        <span>Scientific Provenance Dossier</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {mobileDrawer === 'nodes' && (
+                  <>
+                    <div className="space-y-1">
+                      {places.map((p) => {
+                        const w = weatherMap[p.id];
+                        const isDay = w?.isDayFlag ?? true;
+                        const localClock = w?.localTimeFormatted ?? formatLocalTime(utcNow, p.identity.timezone);
+                        return (
+                          <button
+                            key={`mn-${p.id}`}
+                            type="button"
+                            onClick={() => {
+                              setMobileDrawer(null);
+                              handleSelectPlace(p);
+                            }}
+                            className="naut-touch-row w-full px-3 py-2 flex items-center justify-between text-left rounded-xl bg-white/[0.03] border border-[#f2ede2]/[0.06] active:bg-[#f2ede2]/[0.1]"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="font-mono text-[10.5px] text-[#8dc2b5] shrink-0">
+                                {p.indexLabel}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-[13px] font-medium text-[#f4f1ea] truncate flex items-center gap-1.5">
+                                  {p.identity.shortName}
+                                  <span
+                                    className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: isDay ? '#ecc57c' : '#7db3a7' }}
+                                  />
+                                </div>
+                                <div className="text-[10px] text-[#b9b4aa]/85 font-mono truncate">
+                                  {p.weatherConnector.modelShortTag} · {localClock} · {w ? w.conditionLabel : 'Resolving…'}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 pl-2">
+                              <span className="font-mono text-[13px] text-[#f4f1ea] tabular-nums">
+                                {w ? `${Math.round(w.temperatureC)}°` : '—'}
+                              </span>
+                              <ArrowRight className="w-3.5 h-3.5 text-[#8dc2b5]" />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowWeatherLayer((v) => !v)}
+                      aria-pressed={showWeatherLayer}
+                      className="naut-touch-row w-full rounded-xl border border-[#f2ede2]/12 bg-white/[0.03] px-3 flex items-center justify-between font-mono text-[10px] tracking-[0.1em] uppercase text-[#e8e3d9]"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Cloud className={`w-3.5 h-3.5 ${showWeatherLayer ? 'text-[#8dc2b5]' : 'text-[#b9b4aa]/50'}`} />
+                        <span>Live Clouds · {globalSnapshot ? (globalSnapshot.isLive ? 'LIVE' : 'BASE') : 'SYNC'}</span>
+                      </span>
+                      <span className={`px-2 py-0.5 rounded text-[9px] ${showWeatherLayer ? 'bg-[#2f625c]/80 text-[#d9f0ea]' : 'bg-white/10 text-[#b9b4aa]'}`}>
+                        {showWeatherLayer ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+
+                    <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-[#f2ede2]/10">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileDrawer(null);
+                          onPlayStormChase();
+                        }}
+                        className="naut-touch-btn rounded-xl border border-[#f2ede2]/12 bg-white/[0.04] px-2 flex items-center justify-center gap-1 font-mono text-[9.5px] uppercase text-[#ffd58a]"
+                      >
+                        <Zap className="w-3.5 h-3.5" />
+                        <span>Storm</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileDrawer(null);
+                          onPlayDetective();
+                        }}
+                        className="naut-touch-btn rounded-xl border border-[#f2ede2]/12 bg-white/[0.04] px-2 flex items-center justify-center gap-1 font-mono text-[9.5px] uppercase text-[#a9d5cb]"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Detect</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToast(null);
+                          setSelectedLandmark(null);
+                          setFreeFlightToggleSeq((s) => s + 1);
+                          setMobileDrawer(null);
+                        }}
+                        className="naut-touch-btn rounded-xl border border-[#f2ede2]/12 bg-white/[0.04] px-2 flex items-center justify-center gap-1 font-mono text-[9.5px] uppercase text-[#e8e3d9]"
+                      >
+                        <Compass className="w-3.5 h-3.5" />
+                        <span>Free Fly</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {mobileDrawer === 'map' && (
+                  <div className="space-y-2.5">
+                    <SolarMinimap
+                      inMobileDrawer
+                      date={utcNow}
+                      activePlanet={activePlanet}
+                      playerPositionAu={playerPositionAu}
+                      isTraveling={isWarping}
+                      navMode={navMode}
+                      simRate={simClock.paused ? 0 : simClock.rateSecPerSec}
+                      isLive={simClock.isLive}
+                      audioEnabled={audioEnabled}
+                      onToggleAudio={onToggleAudio}
+                      onSelectPlanet={(id) => {
+                        handleTeleportPlanet(id);
+                        setMobileDrawer(null);
+                      }}
+                    />
+                    <div className="rounded-xl bg-white/[0.03] border border-[#f2ede2]/10 px-3 py-2 flex items-center justify-between gap-2 font-mono text-[9.5px] text-[#b9b4aa] tabular-nums">
+                      <span className="text-[#a9d5cb]">SUBSOLAR · EA</span>
+                      <span className="text-[#f4f1ea]">{formatCoordinates(subsolar.lat, subsolar.lon)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileDrawer(null);
+                        setSolarDossierOpen(true);
+                      }}
+                      className="naut-touch-row w-full rounded-xl border border-[#f2ede2]/12 bg-white/[0.03] px-3 font-mono text-[10px] tracking-[0.12em] uppercase text-[#a9d5cb] flex items-center justify-between"
+                    >
+                      <span>Ephemeris Provenance Dossier</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {mobileDrawer === 'time' && (
+                  <div className="py-1 flex justify-center">
+                    <TimeWarpBar snapshot={simClock} />
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Fixed Bottom 4-Tab Action Dock (all buttons ≥ 44×44px) */}
+          <nav
+            aria-label="Mobile solar controls"
+            className="fixed inset-x-0 bottom-0 z-30 px-2 pt-1.5 naut-safe-bottom pointer-events-none"
+          >
+            <div className="pointer-events-auto grid grid-cols-4 gap-1 naut-glass rounded-2xl p-1">
+              {(
+                [
+                  {
+                    id: 'planets' as const,
+                    label: 'Planets',
+                    badge: navMode === 'overview' ? 'OVR' : PLANET_CODES[activePlanet],
+                    icon: Orbit,
+                  },
+                  {
+                    id: 'nodes' as const,
+                    label: 'Nodes',
+                    badge: String(places.length).padStart(2, '0'),
+                    icon: Cloud,
+                  },
+                  {
+                    id: 'map' as const,
+                    label: 'Map',
+                    badge: 'AU',
+                    icon: MapIcon,
+                  },
+                  {
+                    id: 'time' as const,
+                    label: 'Time',
+                    badge: simClock.paused ? 'PAUS' : simClock.isLive ? 'LIVE' : 'SIM',
+                    icon: Clock,
+                  },
+                ]
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = mobileDrawer === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-expanded={active}
+                    onClick={() => setMobileDrawer((cur) => (cur === tab.id ? null : tab.id))}
+                    className={`naut-touch-btn min-h-[46px] rounded-xl flex flex-col items-center justify-center gap-0.5 px-1 transition-colors ${
+                      active
+                        ? 'bg-[#2f625c]/80 text-[#f4f1ea] border border-[#8dc2b5]/55'
+                        : 'text-[#d8d3c8] border border-transparent active:bg-white/10'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 ${active ? 'text-[#a9d5cb]' : 'text-[#8dc2b5]'}`} />
+                    <span className="font-mono text-[8.5px] leading-none tracking-[0.06em] uppercase flex items-center gap-1">
+                      <span>{tab.label}</span>
+                      <span className="text-[7px] text-[#8dc2b5]">{tab.badge}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        </div>
+      )}
+
       {/* Top-Center Unmapped Globe Area Toast */}
       {toast && !transitionTargetId && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 animate-naut-fade max-w-[min(500px,calc(100vw-34rem))]">
-          <div className="naut-glass rounded-xl px-4 py-3 flex items-center gap-4 shadow-2xl">
-            <div className="text-[12px] leading-snug text-[#ece7dd]">
-              <div className="flex items-center gap-2">
+        <div className="absolute top-[max(4.5rem,calc(env(safe-area-inset-top)+3.75rem))] md:top-16 left-1/2 -translate-x-1/2 z-30 animate-naut-fade w-[calc(100%-1.5rem)] max-w-[460px] md:w-auto md:max-w-[min(500px,calc(100vw-34rem))]">
+          <div className="naut-glass rounded-xl px-3.5 py-3 md:px-4 flex flex-wrap sm:flex-nowrap items-center gap-3 md:gap-4 shadow-2xl">
+            <div className="text-[12px] leading-snug text-[#ece7dd] min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-[#f4f1ea]">Area not yet mapped</span>
                 <span className="font-mono text-[10.5px] text-[#b9b4aa]/85 tabular-nums">
                   {formatCoordinates(toast.lat, toast.lon)}
@@ -1552,28 +2053,30 @@ export function GlobeView({
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => handleSelectPlace(toast.nearest)}
-              className="shrink-0 rounded-lg bg-[#2f625c] hover:bg-[#3a7a72] transition-colors px-3 py-1.5 text-[11.5px] font-medium text-[#f4f1ea] whitespace-nowrap"
-            >
-              Jump to place →
-            </button>
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              aria-label="Dismiss notice"
-              className="text-[#b9b4aa]/70 hover:text-[#f4f1ea] transition-colors p-0.5"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0 w-full sm:w-auto justify-end">
+              <button
+                type="button"
+                onClick={() => handleSelectPlace(toast.nearest)}
+                className="naut-touch-btn inline-flex items-center justify-center shrink-0 rounded-lg bg-[#2f625c] hover:bg-[#3a7a72] transition-colors px-3 py-1.5 text-[11.5px] font-medium text-[#f4f1ea] whitespace-nowrap flex-1 sm:flex-initial"
+              >
+                Jump to place →
+              </button>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                aria-label="Dismiss notice"
+                className="naut-touch-btn inline-flex items-center justify-center text-[#b9b4aa]/70 hover:text-[#f4f1ea] transition-colors p-0.5 rounded-lg"
+              >
+                <X className="w-4 h-4 md:w-3.5 md:h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       )}
       {/* Solar System Scientific Provenance Dossier Modal */}
       {solarDossierOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
-          <div className="naut-glass rounded-2xl max-w-[490px] w-full p-5 space-y-3.5 animate-naut-fade text-[11.5px] text-[#dbd6cc] leading-relaxed">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pointer-events-auto">
+          <div className="naut-glass rounded-2xl max-w-[490px] w-full max-h-[82dvh] overflow-y-auto naut-no-scrollbar p-4 sm:p-5 space-y-3.5 animate-naut-fade text-[11.5px] text-[#dbd6cc] leading-relaxed">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="font-mono text-[9.5px] tracking-[0.16em] uppercase text-[#8dc2b5]">
@@ -1586,7 +2089,8 @@ export function GlobeView({
               <button
                 type="button"
                 onClick={() => setSolarDossierOpen(false)}
-                className="text-[#b9b4aa] hover:text-white p-0.5"
+                aria-label="Close dossier"
+                className="naut-touch-btn inline-flex items-center justify-center text-[#b9b4aa] hover:text-white p-0.5 rounded-lg shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

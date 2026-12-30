@@ -103,7 +103,9 @@ export function GameOverlayHUD({
   onStartDetective,
   onKeepExploring,
 }: GameOverlayHUDProps) {
-  const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [panelCollapsed, setPanelCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
   const [guessOpen, setGuessOpen] = useState(false);
 
   const calibratedCount = calibratedIds.size;
@@ -125,7 +127,7 @@ export function GameOverlayHUD({
     <div className="pointer-events-none fixed inset-0 z-25" style={{ zIndex: 25 }}>
       {/* Left Expedition / Detective Card (positioned below top-left Place Header) */}
       {gameMode !== 'atlas' && (
-        <div className="fixed left-5 sm:left-7 top-[138px] w-[264px] pointer-events-auto animate-naut-fade">
+        <div className="fixed left-3 sm:left-5 md:left-7 top-[118px] md:top-[138px] w-[240px] sm:w-[264px] pointer-events-auto animate-naut-fade">
           <div className="naut-glass rounded-xl px-3.5 py-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-mono text-[9.5px] tracking-[0.14em] uppercase">
@@ -146,9 +148,10 @@ export function GameOverlayHUD({
                 <button
                   type="button"
                   onClick={() => setPanelCollapsed((v) => !v)}
-                  className="text-[#b9b4aa] hover:text-white"
+                  aria-label={panelCollapsed ? 'Expand mission card' : 'Collapse mission card'}
+                  className="naut-touch-btn inline-flex items-center justify-center rounded-lg text-[#b9b4aa] hover:text-white"
                 >
-                  {panelCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+                  {panelCollapsed ? <ChevronDown className="w-4 h-4 md:w-3.5 md:h-3.5" /> : <ChevronUp className="w-4 h-4 md:w-3.5 md:h-3.5" />}
                 </button>
               </div>
             </div>
@@ -335,7 +338,7 @@ export function GameOverlayHUD({
       )}
 
       {/* Bottom-Center Contextual Prompt + Live Tool Readout + Instrument Belt */}
-      <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 pointer-events-auto flex flex-col items-center gap-2 z-30">
+      <div className="fixed bottom-32 md:bottom-5 left-1/2 -translate-x-1/2 pointer-events-auto flex flex-col items-center gap-2 z-30 max-w-[calc(100%-1rem)]">
         {/* Nearby Beacon Interaction Prompt */}
         {nearbyBeacon && !calibratedIds.has(nearbyBeacon.id) && (
           <button
@@ -410,7 +413,7 @@ export function GameOverlayHUD({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTool(item.id)}
-                className={`rounded-full px-2.5 py-1 flex items-center gap-1.5 font-mono text-[10px] transition-colors ${
+                className={`naut-touch-btn inline-flex items-center justify-center rounded-full px-2.5 py-1 gap-1.5 font-mono text-[10px] transition-colors ${
                   active
                     ? 'bg-[#2f625c]/80 text-[#f4f1ea] border border-[#8dc2b5]/55'
                     : 'text-[#ccc7bc] hover:text-[#f4f1ea] hover:bg-white/[0.06] border border-transparent'
@@ -430,9 +433,9 @@ export function GameOverlayHUD({
             type="button"
             onClick={onSummonLightning}
             title="Summon Lightning Strike [L]"
-            className="rounded-full px-2.5 py-1 flex items-center gap-1 font-mono text-[10px] text-[#ffd58a] hover:bg-[#ffb14d]/15 transition-colors"
+            className="naut-touch-btn inline-flex items-center justify-center rounded-full px-2.5 py-1 gap-1 font-mono text-[10px] text-[#ffd58a] hover:bg-[#ffb14d]/15 transition-colors"
           >
-            <Zap className="w-3 h-3" />
+            <Zap className="w-3.5 h-3.5 md:w-3 md:h-3" />
             <span className="hidden sm:inline">Bolt</span>
           </button>
 
@@ -440,7 +443,7 @@ export function GameOverlayHUD({
             type="button"
             onClick={onToggleDesktop}
             title="Toggle Ambipresence Desktop [Tab]"
-            className={`rounded-full px-2.5 py-1 flex items-center gap-1 font-mono text-[10px] transition-colors ${
+            className={`naut-touch-btn inline-flex items-center justify-center rounded-full px-2.5 py-1 gap-1 font-mono text-[10px] transition-colors ${
               desktopMode
                 ? 'bg-[#8dc2b5]/25 text-[#a9d5cb] border border-[#8dc2b5]/45'
                 : 'text-[#ccc7bc] hover:text-[#f4f1ea] hover:bg-white/[0.06]'

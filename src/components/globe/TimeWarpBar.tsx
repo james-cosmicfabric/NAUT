@@ -116,7 +116,7 @@ export function TimeWarpBar({ snapshot }: { snapshot: SimClockSnapshot }) {
             snapSimToLive();
           }}
           title="Snap to real-time live simulation (L)"
-          className={`flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[8.5px] tracking-[0.14em] uppercase transition-colors ${
+          className={`naut-touch-btn inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1 md:px-2 md:py-0.5 font-mono text-[9.5px] md:text-[8.5px] tracking-[0.14em] uppercase transition-colors ${
             snapshot.isLive
               ? 'text-[#6ee7b7] bg-[#6ee7b7]/10 border border-[#6ee7b7]/30'
               : 'text-[#b9b4aa]/85 hover:text-[#6ee7b7] bg-white/[0.04] border border-white/15 hover:border-[#6ee7b7]/45'
@@ -143,9 +143,9 @@ export function TimeWarpBar({ snapshot }: { snapshot: SimClockSnapshot }) {
             }}
             aria-label="Slow down or rewind time"
             title="Slower / Rewind ([)"
-            className="rounded p-1 text-[#d8d3c8] hover:text-white hover:bg-white/10 transition-colors"
+            className="naut-touch-btn inline-flex items-center justify-center rounded p-1 text-[#d8d3c8] hover:text-white hover:bg-white/10 transition-colors"
           >
-            <Rewind className="w-3 h-3" />
+            <Rewind className="w-4 h-4 md:w-3 md:h-3" />
           </button>
           <button
             type="button"
@@ -155,9 +155,13 @@ export function TimeWarpBar({ snapshot }: { snapshot: SimClockSnapshot }) {
             }}
             aria-label={snapshot.paused ? 'Resume time' : 'Pause time'}
             title={snapshot.paused ? 'Resume (P)' : 'Pause (P)'}
-            className="rounded p-1 text-[#f4f1ea] hover:bg-white/10 transition-colors"
+            className="naut-touch-btn inline-flex items-center justify-center rounded p-1 text-[#f4f1ea] hover:bg-white/10 transition-colors"
           >
-            {snapshot.paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+            {snapshot.paused ? (
+              <Play className="w-4 h-4 md:w-3 md:h-3" />
+            ) : (
+              <Pause className="w-4 h-4 md:w-3 md:h-3" />
+            )}
           </button>
           <button
             type="button"
@@ -167,9 +171,9 @@ export function TimeWarpBar({ snapshot }: { snapshot: SimClockSnapshot }) {
             }}
             aria-label="Speed up time"
             title="Faster (])"
-            className="rounded p-1 text-[#d8d3c8] hover:text-white hover:bg-white/10 transition-colors"
+            className="naut-touch-btn inline-flex items-center justify-center rounded p-1 text-[#d8d3c8] hover:text-white hover:bg-white/10 transition-colors"
           >
-            <FastForward className="w-3 h-3" />
+            <FastForward className="w-4 h-4 md:w-3 md:h-3" />
           </button>
         </div>
 
@@ -182,7 +186,7 @@ export function TimeWarpBar({ snapshot }: { snapshot: SimClockSnapshot }) {
       <svg
         ref={svgRef}
         viewBox={`0 0 ${ARC_WIDTH} ${ARC_HEIGHT}`}
-        className="w-full h-[26px] cursor-pointer touch-none overflow-visible mt-0.5"
+        className="w-full h-[44px] md:h-[26px] cursor-pointer touch-none overflow-visible mt-0.5"
         aria-label="Simulation speed dial"
         onDoubleClick={() => snapSimToLive()}
         onPointerDown={(e) => {
@@ -200,7 +204,22 @@ export function TimeWarpBar({ snapshot }: { snapshot: SimClockSnapshot }) {
             e.currentTarget.releasePointerCapture(e.pointerId);
           }
         }}
+        onPointerCancel={(e) => {
+          draggingRef.current = false;
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        }}
       >
+        {/* Wide invisible touch hit lane along the curved arc */}
+        <path
+          d={FULL_ARC_PATH}
+          fill="none"
+          stroke="transparent"
+          strokeWidth="26"
+          strokeLinecap="round"
+        />
+
         {/* Subtle full curved track */}
         <path
           d={FULL_ARC_PATH}
